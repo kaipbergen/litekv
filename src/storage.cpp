@@ -1135,6 +1135,51 @@ std::optional<double> Storage::zincrby(const std::string& key, double delta, con
     return updated;
 }
 
+std::optional<long long> Storage::hincrby(const std::string& key, const std::string& field, long long delta) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto& fields = hashes_[key];
+    long long current = 0;
+    auto it = fields.find(field);
+    if (it != fields.end()) {
+        try {
+            size_t pos;
+            current = std::stoll(it->second, &pos);
+            if (pos != it->second.size()) return std::nullopt;
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+
+    long long updated = current + delta;
+    std::string value_str = std::to_string(updated);
+    fields[field] = value_str;
+    append_aof("HSET " + key + " " + field + " " + value_str);
+    return updated;
+}
+
+std::optional<std::string> Storage::hincrbyfloat(const std::string& key, const std::string& field, double delta) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto& fields = hashes_[key];
+    double current = 0.0;
+    auto it = fields.find(field);
+    if (it != fields.end()) {
+        try {
+            size_t pos;
+            current = std::stod(it->second, &pos);
+            if (pos != it->second.size()) return std::nullopt;
+        } catch (...) {
+            return std::nullopt;
+        }
+    }
+
+    double updated = current + delta;
+    if (!std::isfinite(updated)) return std::nullopt;
+    std::string value_str = format_double(updated);
+    fields[field] = value_str;
+    append_aof("HSET " + key + " " + field + " " + value_str);
+    return value_str;
+}
+
 bool Storage::copy(const std::string& src, const std::string& dst, bool replace) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (src == dst) return false;

@@ -550,6 +550,60 @@ TEST_CASE("hvals returns all field values", "[storage]") {
     REQUIRE(values == std::vector<std::string>{"30", "alice"});
 }
 
+TEST_CASE("hincrby creates and increments an integer field", "[storage]") {
+    auto path = temp_aof_path("hincrby");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    auto v1 = storage.hincrby("user", "visits", 1);
+    REQUIRE(v1.has_value());
+    REQUIRE(v1.value() == 1);
+
+    auto v2 = storage.hincrby("user", "visits", 4);
+    REQUIRE(v2.has_value());
+    REQUIRE(v2.value() == 5);
+
+    auto v3 = storage.hincrby("user", "visits", -2);
+    REQUIRE(v3.has_value());
+    REQUIRE(v3.value() == 3);
+}
+
+TEST_CASE("hincrby fails on a non-integer field", "[storage]") {
+    auto path = temp_aof_path("hincrby_bad");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.hset("user", "name", "alice");
+    auto result = storage.hincrby("user", "name", 1);
+    REQUIRE_FALSE(result.has_value());
+    REQUIRE(storage.hget("user", "name").value() == "alice");
+}
+
+TEST_CASE("hincrbyfloat creates and increments a float field", "[storage]") {
+    auto path = temp_aof_path("hincrbyfloat");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    auto v1 = storage.hincrbyfloat("user", "balance", 10.5);
+    REQUIRE(v1.has_value());
+    REQUIRE(v1.value() == "10.5");
+
+    auto v2 = storage.hincrbyfloat("user", "balance", -3.25);
+    REQUIRE(v2.has_value());
+    REQUIRE(v2.value() == "7.25");
+}
+
+TEST_CASE("hincrbyfloat fails on a non-numeric field", "[storage]") {
+    auto path = temp_aof_path("hincrbyfloat_bad");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.hset("user", "name", "alice");
+    auto result = storage.hincrbyfloat("user", "name", 1.0);
+    REQUIRE_FALSE(result.has_value());
+    REQUIRE(storage.hget("user", "name").value() == "alice");
+}
+
 TEST_CASE("lpush prepends values so the last argument ends up at the head", "[storage]") {
     auto path = temp_aof_path("lpush");
     std::remove(path.c_str());

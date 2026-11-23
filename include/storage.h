@@ -70,6 +70,8 @@ public:
                                                        size_t count);
     bool hset(const std::string& key, const std::string& field, const std::string& value);
     bool hsetnx(const std::string& key, const std::string& field, const std::string& value);
+    std::optional<long long> hincrby(const std::string& key, const std::string& field, long long delta);
+    std::optional<std::string> hincrbyfloat(const std::string& key, const std::string& field, double delta);
     std::optional<std::string> hget(const std::string& key, const std::string& field);
     long long hdel(const std::string& key, const std::vector<std::string>& fields);
     std::vector<std::pair<std::string, std::string>> hgetall(const std::string& key);

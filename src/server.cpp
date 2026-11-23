@@ -666,6 +666,7 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
             cmd.name == "EXPIRE" || cmd.name == "PERSIST" || cmd.name == "PEXPIRE" ||
             cmd.name == "EXPIREAT" || cmd.name == "PEXPIREAT" ||
             cmd.name == "HSET" || cmd.name == "HSETNX" || cmd.name == "HDEL" ||
+            cmd.name == "HINCRBY" || cmd.name == "HINCRBYFLOAT" ||
             cmd.name == "LPUSH" || cmd.name == "RPUSH" ||
             cmd.name == "LPOP" || cmd.name == "RPOP" ||
             cmd.name == "SADD" || cmd.name == "SREM" || cmd.name == "ZADD" || cmd.name == "ZREM" ||
@@ -972,6 +973,42 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
         auto values_vec = storage_.hvals(cmd.args[0]);
         std::vector<std::optional<std::string>> values(values_vec.begin(), values_vec.end());
         return Parser::array_response(values);
+    }
+    else if (cmd.name == "HINCRBY") {
+        if (cmd.args.size() < 3) return Parser::error_response("wrong number of arguments for HINCRBY");
+        long long delta;
+        try {
+            size_t pos;
+            delta = std::stoll(cmd.args[2], &pos);
+            if (pos != cmd.args[2].size()) return Parser::error_response("value is not an integer or out of range");
+        } catch (...) {
+            return Parser::error_response("value is not an integer or out of range");
+        }
+        auto result = storage_.hincrby(cmd.args[0], cmd.args[1], delta);
+        if (!result.has_value()) return Parser::error_response("hash value is not an integer");
+        if (role_ == Role::MASTER) {
+            std::string raw_copy(raw);
+            propagate_to_replicas(raw_copy, db_idx);
+        }
+        return Parser::integer_response(result.value());
+    }
+    else if (cmd.name == "HINCRBYFLOAT") {
+        if (cmd.args.size() < 3) return Parser::error_response("wrong number of arguments for HINCRBYFLOAT");
+        double delta;
+        try {
+            size_t pos;
+            delta = std::stod(cmd.args[2], &pos);
+            if (pos != cmd.args[2].size()) return Parser::error_response("value is not a valid float");
+        } catch (...) {
+            return Parser::error_response("value is not a valid float");
+        }
+        auto result = storage_.hincrbyfloat(cmd.args[0], cmd.args[1], delta);
+        if (!result.has_value()) return Parser::error_response("hash value is not a float");
+        if (role_ == Role::MASTER) {
+            std::string raw_copy(raw);
+            propagate_to_replicas(raw_copy, db_idx);
+        }
+        return Parser::bulk_response(result.value());
     }
     else if (cmd.name == "LPUSH" || cmd.name == "RPUSH") {
         if (cmd.args.size() < 2) return Parser::error_response("wrong number of arguments for " + cmd.name);

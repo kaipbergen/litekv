@@ -143,7 +143,7 @@ Progress is tracked by checking items off below (`- [ ]` → `- [x] (Day N, YYYY
 - [ ] LINSERT / LREM / LSET / LTRIM
 - [ ] BLPOP / BRPOP (blocking list pops)
 - [ ] RPOPLPUSH
-- [ ] HINCRBY / HINCRBYFLOAT
+- [x] HINCRBY / HINCRBYFLOAT (Day 17, 2026-11-23)
 - [x] HSETNX (Day 16, 2026-09-08)
 - [ ] HRANDFIELD
 - [ ] HSCAN

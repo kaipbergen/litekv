@@ -992,6 +992,33 @@ bool Storage::sismember(const std::string& key, const std::string& member) {
     return it->second.count(member) > 0;
 }
 
+std::optional<std::string> Storage::spop(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = sets_.find(key);
+    if (it == sets_.end() || it->second.empty()) return std::nullopt;
+
+    static thread_local std::mt19937_64 rng(std::random_device{}());
+    std::uniform_int_distribution<size_t> dist(0, it->second.size() - 1);
+    auto member_it = std::next(it->second.begin(), static_cast<long>(dist(rng)));
+    std::string member = *member_it;
+
+    it->second.erase(member_it);
+    if (it->second.empty()) sets_.erase(it);
+    append_aof("SREM " + key + " " + member);
+    return member;
+}
+
+std::optional<std::string> Storage::srandmember(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = sets_.find(key);
+    if (it == sets_.end() || it->second.empty()) return std::nullopt;
+
+    static thread_local std::mt19937_64 rng(std::random_device{}());
+    std::uniform_int_distribution<size_t> dist(0, it->second.size() - 1);
+    auto member_it = std::next(it->second.begin(), static_cast<long>(dist(rng)));
+    return *member_it;
+}
+
 long long Storage::scard(const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = sets_.find(key);

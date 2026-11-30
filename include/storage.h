@@ -90,6 +90,8 @@ public:
     std::vector<std::string> smembers(const std::string& key);
     bool sismember(const std::string& key, const std::string& member);
     long long scard(const std::string& key);
+    std::optional<std::string> spop(const std::string& key);
+    std::optional<std::string> srandmember(const std::string& key);
     long long zadd(const std::string& key, const std::vector<std::pair<double, std::string>>& members);
     std::optional<double> zscore(const std::string& key, const std::string& member);
     std::vector<std::string> zrange(const std::string& key, long long start, long long stop);

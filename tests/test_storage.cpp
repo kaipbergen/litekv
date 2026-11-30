@@ -752,6 +752,56 @@ TEST_CASE("srem removes the key entirely once all members are gone", "[storage]"
     REQUIRE(storage.srem("myset", {"only"}) == 0);
 }
 
+TEST_CASE("spop removes and returns a member of the set", "[storage]") {
+    auto path = temp_aof_path("spop");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("myset", {"a", "b", "c"});
+    auto popped = storage.spop("myset");
+    REQUIRE(popped.has_value());
+    REQUIRE(storage.scard("myset") == 2);
+    REQUIRE_FALSE(storage.sismember("myset", popped.value()));
+}
+
+TEST_CASE("spop returns nullopt for a missing or empty set", "[storage]") {
+    auto path = temp_aof_path("spop_missing");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    REQUIRE(storage.spop("missing") == std::nullopt);
+}
+
+TEST_CASE("spop removes the key entirely once the last member is popped", "[storage]") {
+    auto path = temp_aof_path("spop_empty");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("myset", {"only"});
+    REQUIRE(storage.spop("myset") == std::string("only"));
+    REQUIRE_FALSE(storage.exists("myset"));
+}
+
+TEST_CASE("srandmember returns a member without removing it", "[storage]") {
+    auto path = temp_aof_path("srandmember");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("myset", {"a", "b", "c"});
+    auto member = storage.srandmember("myset");
+    REQUIRE(member.has_value());
+    REQUIRE(storage.scard("myset") == 3);
+    REQUIRE(storage.sismember("myset", member.value()));
+}
+
+TEST_CASE("srandmember returns nullopt for a missing or empty set", "[storage]") {
+    auto path = temp_aof_path("srandmember_missing");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    REQUIRE(storage.srandmember("missing") == std::nullopt);
+}
+
 TEST_CASE("smembers returns empty for a missing set", "[storage]") {
     auto path = temp_aof_path("smembers_missing");
     std::remove(path.c_str());

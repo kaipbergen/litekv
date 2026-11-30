@@ -147,7 +147,7 @@ Progress is tracked by checking items off below (`- [ ]` → `- [x] (Day N, YYYY
 - [x] HSETNX (Day 16, 2026-09-08)
 - [ ] HRANDFIELD
 - [ ] HSCAN
-- [ ] SPOP / SRANDMEMBER
+- [x] SPOP / SRANDMEMBER (Day 18, 2026-11-30)
 - [ ] SDIFF / SINTER / SUNION (+ STORE variants)
 - [ ] SSCAN
 - [x] ZINCRBY (Day 16, 2026-09-08)

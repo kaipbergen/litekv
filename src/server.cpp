@@ -669,8 +669,8 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
             cmd.name == "HINCRBY" || cmd.name == "HINCRBYFLOAT" ||
             cmd.name == "LPUSH" || cmd.name == "RPUSH" ||
             cmd.name == "LPOP" || cmd.name == "RPOP" ||
-            cmd.name == "SADD" || cmd.name == "SREM" || cmd.name == "ZADD" || cmd.name == "ZREM" ||
-            cmd.name == "ZINCRBY") {
+            cmd.name == "SADD" || cmd.name == "SREM" || cmd.name == "SPOP" ||
+            cmd.name == "ZADD" || cmd.name == "ZREM" || cmd.name == "ZINCRBY") {
             return Parser::error_response("READONLY You can't write against a read only replica");
         }
     }
@@ -1085,6 +1085,24 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
     else if (cmd.name == "SCARD") {
         if (cmd.args.size() < 1) return Parser::error_response("wrong number of arguments for SCARD");
         return Parser::integer_response(storage_.scard(cmd.args[0]));
+    }
+    else if (cmd.name == "SPOP") {
+        if (cmd.args.size() < 1) return Parser::error_response("wrong number of arguments for SPOP");
+        auto popped = storage_.spop(cmd.args[0]);
+        if (!popped.has_value()) return Parser::null_response();
+        if (role_ == Role::MASTER) {
+            // Propagate the member actually removed, not the raw SPOP, since replaying
+            // SPOP on the replica would pick its own random member and diverge from master.
+            std::string srem_cmd = Parser::encode_command({"SREM", cmd.args[0], popped.value()});
+            propagate_to_replicas(srem_cmd, db_idx);
+        }
+        return Parser::bulk_response(popped.value());
+    }
+    else if (cmd.name == "SRANDMEMBER") {
+        if (cmd.args.size() < 1) return Parser::error_response("wrong number of arguments for SRANDMEMBER");
+        auto member = storage_.srandmember(cmd.args[0]);
+        if (!member.has_value()) return Parser::null_response();
+        return Parser::bulk_response(member.value());
     }
     else if (cmd.name == "ZADD") {
         if (cmd.args.size() < 3 || (cmd.args.size() - 1) % 2 != 0) {

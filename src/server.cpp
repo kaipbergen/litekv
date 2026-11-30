@@ -24,6 +24,27 @@
 
 namespace litekv {
 
+namespace {
+// Commands rejected on a replica when they arrive from a regular client rather than
+// from the master link (from_master). Kept as a single lookup table, rather than a
+// chain of string comparisons, so adding a new write command is a one-line addition
+// here instead of an easy-to-forget edit buried in an `if`.
+const std::unordered_set<std::string>& write_command_names() {
+    static const std::unordered_set<std::string> kWriteCommands = {
+        "SET", "DEL", "FLUSHALL",
+        "INCR", "INCRBY", "DECRBY", "INCRBYFLOAT",
+        "APPEND", "SETRANGE", "MSET", "GETSET", "GETDEL",
+        "SETNX", "RENAME", "COPY",
+        "EXPIRE", "PERSIST", "PEXPIRE", "EXPIREAT", "PEXPIREAT",
+        "HSET", "HSETNX", "HDEL", "HINCRBY", "HINCRBYFLOAT",
+        "LPUSH", "RPUSH", "LPOP", "RPOP",
+        "SADD", "SREM", "SPOP",
+        "ZADD", "ZREM", "ZINCRBY",
+    };
+    return kWriteCommands;
+}
+} // namespace
+
 Server::Server(int port, const std::string& aof_path, Role role,
                const std::string& master_host, int master_port)
     : port_(port), server_fd_(-1), running_(false),
@@ -656,23 +677,8 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
         return Parser::ok_response();
     }
 
-    if (role_ == Role::REPLICA && !from_master) {
-        if (cmd.name == "SET" || cmd.name == "DEL" || cmd.name == "FLUSHALL" ||
-            cmd.name == "INCR" || cmd.name == "INCRBY" || cmd.name == "DECRBY" ||
-            cmd.name == "INCRBYFLOAT" ||
-            cmd.name == "APPEND" || cmd.name == "SETRANGE" || cmd.name == "MSET" || cmd.name == "GETSET" ||
-            cmd.name == "GETDEL" ||
-            cmd.name == "SETNX" || cmd.name == "RENAME" || cmd.name == "COPY" ||
-            cmd.name == "EXPIRE" || cmd.name == "PERSIST" || cmd.name == "PEXPIRE" ||
-            cmd.name == "EXPIREAT" || cmd.name == "PEXPIREAT" ||
-            cmd.name == "HSET" || cmd.name == "HSETNX" || cmd.name == "HDEL" ||
-            cmd.name == "HINCRBY" || cmd.name == "HINCRBYFLOAT" ||
-            cmd.name == "LPUSH" || cmd.name == "RPUSH" ||
-            cmd.name == "LPOP" || cmd.name == "RPOP" ||
-            cmd.name == "SADD" || cmd.name == "SREM" || cmd.name == "SPOP" ||
-            cmd.name == "ZADD" || cmd.name == "ZREM" || cmd.name == "ZINCRBY") {
-            return Parser::error_response("READONLY You can't write against a read only replica");
-        }
+    if (role_ == Role::REPLICA && !from_master && write_command_names().count(cmd.name)) {
+        return Parser::error_response("READONLY You can't write against a read only replica");
     }
 
     if (cmd.name == "PING") return "+PONG\r\n";

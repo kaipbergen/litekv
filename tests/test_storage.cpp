@@ -1028,3 +1028,48 @@ TEST_CASE("random eviction policy keeps size bounded at max_keys", "[storage]") 
     }
     REQUIRE(storage.size() == 5);
 }
+
+TEST_CASE("zrank returns ascending score position, ties broken by member", "[storage]") {
+    auto path = temp_aof_path("zrank");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "a"}, {2.0, "b"}, {2.0, "c"}, {3.0, "d"}});
+
+    REQUIRE(storage.zrank("myzset", "a") == 0);
+    REQUIRE(storage.zrank("myzset", "b") == 1);
+    REQUIRE(storage.zrank("myzset", "c") == 2);
+    REQUIRE(storage.zrank("myzset", "d") == 3);
+}
+
+TEST_CASE("zrank returns nullopt for a missing member or key", "[storage]") {
+    auto path = temp_aof_path("zrank_missing");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "a"}});
+    REQUIRE(storage.zrank("myzset", "missing") == std::nullopt);
+    REQUIRE(storage.zrank("no_such_key", "a") == std::nullopt);
+}
+
+TEST_CASE("zrevrank returns descending score position", "[storage]") {
+    auto path = temp_aof_path("zrevrank");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "a"}, {2.0, "b"}, {3.0, "d"}});
+
+    REQUIRE(storage.zrevrank("myzset", "d") == 0);
+    REQUIRE(storage.zrevrank("myzset", "b") == 1);
+    REQUIRE(storage.zrevrank("myzset", "a") == 2);
+}
+
+TEST_CASE("zrevrank returns nullopt for a missing member or key", "[storage]") {
+    auto path = temp_aof_path("zrevrank_missing");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "a"}});
+    REQUIRE(storage.zrevrank("myzset", "missing") == std::nullopt);
+    REQUIRE(storage.zrevrank("no_such_key", "a") == std::nullopt);
+}

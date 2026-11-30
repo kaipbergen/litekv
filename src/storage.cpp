@@ -1102,6 +1102,39 @@ std::vector<std::string> Storage::zrange(const std::string& key, long long start
     return result;
 }
 
+static std::optional<long long> find_zset_rank(const std::unordered_map<std::string, double>& zset,
+                                                 const std::string& member, bool reverse) {
+    if (zset.find(member) == zset.end()) return std::nullopt;
+
+    std::vector<std::pair<double, std::string>> sorted;
+    sorted.reserve(zset.size());
+    for (const auto& [m, score] : zset) sorted.emplace_back(score, m);
+    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
+        if (a.first != b.first) return a.first < b.first;
+        return a.second < b.second;
+    });
+    if (reverse) std::reverse(sorted.begin(), sorted.end());
+
+    for (size_t i = 0; i < sorted.size(); i++) {
+        if (sorted[i].second == member) return static_cast<long long>(i);
+    }
+    return std::nullopt;
+}
+
+std::optional<long long> Storage::zrank(const std::string& key, const std::string& member) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = zsets_.find(key);
+    if (it == zsets_.end()) return std::nullopt;
+    return find_zset_rank(it->second, member, false);
+}
+
+std::optional<long long> Storage::zrevrank(const std::string& key, const std::string& member) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = zsets_.find(key);
+    if (it == zsets_.end()) return std::nullopt;
+    return find_zset_rank(it->second, member, true);
+}
+
 long long Storage::zrem(const std::string& key, const std::vector<std::string>& members) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = zsets_.find(key);

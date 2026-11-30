@@ -1131,6 +1131,18 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
         std::vector<std::optional<std::string>> values(items.begin(), items.end());
         return Parser::array_response(values);
     }
+    else if (cmd.name == "ZRANK") {
+        if (cmd.args.size() < 2) return Parser::error_response("wrong number of arguments for ZRANK");
+        auto rank = storage_.zrank(cmd.args[0], cmd.args[1]);
+        if (!rank.has_value()) return Parser::null_response();
+        return Parser::integer_response(rank.value());
+    }
+    else if (cmd.name == "ZREVRANK") {
+        if (cmd.args.size() < 2) return Parser::error_response("wrong number of arguments for ZREVRANK");
+        auto rank = storage_.zrevrank(cmd.args[0], cmd.args[1]);
+        if (!rank.has_value()) return Parser::null_response();
+        return Parser::integer_response(rank.value());
+    }
     else if (cmd.name == "ZREM") {
         if (cmd.args.size() < 2) return Parser::error_response("wrong number of arguments for ZREM");
         std::vector<std::string> members(cmd.args.begin() + 1, cmd.args.end());

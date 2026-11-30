@@ -93,6 +93,8 @@ public:
     long long zadd(const std::string& key, const std::vector<std::pair<double, std::string>>& members);
     std::optional<double> zscore(const std::string& key, const std::string& member);
     std::vector<std::string> zrange(const std::string& key, long long start, long long stop);
+    std::optional<long long> zrank(const std::string& key, const std::string& member);
+    std::optional<long long> zrevrank(const std::string& key, const std::string& member);
     long long zrem(const std::string& key, const std::vector<std::string>& members);
     std::optional<double> zincrby(const std::string& key, double delta, const std::string& member);
     void flush();

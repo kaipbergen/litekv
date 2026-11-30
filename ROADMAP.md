@@ -151,7 +151,7 @@ Progress is tracked by checking items off below (`- [ ]` → `- [x] (Day N, YYYY
 - [ ] SDIFF / SINTER / SUNION (+ STORE variants)
 - [ ] SSCAN
 - [x] ZINCRBY (Day 16, 2026-09-08)
-- [ ] ZRANK / ZREVRANK
+- [x] ZRANK / ZREVRANK (Day 18, 2026-11-30)
 - [x] ZREM (Day 16, 2026-09-08)
 - [ ] ZRANGEBYSCORE / ZCOUNT
 - [ ] ZPOPMIN / ZPOPMAX

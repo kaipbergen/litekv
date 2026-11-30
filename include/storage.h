@@ -98,6 +98,8 @@ public:
     std::optional<long long> zrank(const std::string& key, const std::string& member);
     std::optional<long long> zrevrank(const std::string& key, const std::string& member);
     long long zrem(const std::string& key, const std::vector<std::string>& members);
+    std::optional<std::pair<std::string, double>> zpopmin(const std::string& key);
+    std::optional<std::pair<std::string, double>> zpopmax(const std::string& key);
     std::optional<double> zincrby(const std::string& key, double delta, const std::string& member);
     void flush();
     void load_aof();

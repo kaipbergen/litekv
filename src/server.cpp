@@ -39,7 +39,7 @@ const std::unordered_set<std::string>& write_command_names() {
         "HSET", "HSETNX", "HDEL", "HINCRBY", "HINCRBYFLOAT",
         "LPUSH", "RPUSH", "LPOP", "RPOP",
         "SADD", "SREM", "SPOP",
-        "ZADD", "ZREM", "ZINCRBY",
+        "ZADD", "ZREM", "ZINCRBY", "ZPOPMIN", "ZPOPMAX",
     };
     return kWriteCommands;
 }
@@ -1176,6 +1176,20 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
             propagate_to_replicas(raw_copy, db_idx);
         }
         return Parser::integer_response(removed);
+    }
+    else if (cmd.name == "ZPOPMIN" || cmd.name == "ZPOPMAX") {
+        if (cmd.args.size() < 1) return Parser::error_response("wrong number of arguments for " + cmd.name);
+        auto popped = cmd.name == "ZPOPMIN" ? storage_.zpopmin(cmd.args[0]) : storage_.zpopmax(cmd.args[0]);
+        if (popped.has_value() && role_ == Role::MASTER) {
+            std::string raw_copy(raw);
+            propagate_to_replicas(raw_copy, db_idx);
+        }
+        std::vector<std::optional<std::string>> flat;
+        if (popped.has_value()) {
+            flat.push_back(popped->first);
+            flat.push_back(format_score(popped->second));
+        }
+        return Parser::array_response(flat);
     }
     else if (cmd.name == "ZINCRBY") {
         if (cmd.args.size() < 3) return Parser::error_response("wrong number of arguments for ZINCRBY");

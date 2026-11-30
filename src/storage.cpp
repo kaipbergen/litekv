@@ -1180,6 +1180,43 @@ long long Storage::zrem(const std::string& key, const std::vector<std::string>& 
     return removed;
 }
 
+static std::unordered_map<std::string, double>::iterator find_extreme_zset_member(
+        std::unordered_map<std::string, double>& zset, bool want_max) {
+    auto best = zset.begin();
+    for (auto it = zset.begin(); it != zset.end(); ++it) {
+        bool more_extreme = want_max ? (it->second > best->second) : (it->second < best->second);
+        bool tie_broken_by_member = it->second == best->second && it->first < best->first;
+        if (more_extreme || tie_broken_by_member) best = it;
+    }
+    return best;
+}
+
+std::optional<std::pair<std::string, double>> Storage::zpopmin(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = zsets_.find(key);
+    if (it == zsets_.end() || it->second.empty()) return std::nullopt;
+
+    auto best = find_extreme_zset_member(it->second, false);
+    std::pair<std::string, double> result{best->first, best->second};
+    it->second.erase(best);
+    if (it->second.empty()) zsets_.erase(it);
+    append_aof("ZREM " + key + " " + result.first);
+    return result;
+}
+
+std::optional<std::pair<std::string, double>> Storage::zpopmax(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = zsets_.find(key);
+    if (it == zsets_.end() || it->second.empty()) return std::nullopt;
+
+    auto best = find_extreme_zset_member(it->second, true);
+    std::pair<std::string, double> result{best->first, best->second};
+    it->second.erase(best);
+    if (it->second.empty()) zsets_.erase(it);
+    append_aof("ZREM " + key + " " + result.first);
+    return result;
+}
+
 std::optional<double> Storage::zincrby(const std::string& key, double delta, const std::string& member) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto& zset = zsets_[key];

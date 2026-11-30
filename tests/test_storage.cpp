@@ -1123,3 +1123,67 @@ TEST_CASE("zrevrank returns nullopt for a missing member or key", "[storage]") {
     REQUIRE(storage.zrevrank("myzset", "missing") == std::nullopt);
     REQUIRE(storage.zrevrank("no_such_key", "a") == std::nullopt);
 }
+
+TEST_CASE("zpopmin removes and returns the lowest-scoring member", "[storage]") {
+    auto path = temp_aof_path("zpopmin");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{3.0, "a"}, {1.0, "b"}, {2.0, "c"}});
+    auto popped = storage.zpopmin("myzset");
+    REQUIRE(popped.has_value());
+    REQUIRE(popped->first == "b");
+    REQUIRE(popped->second == 1.0);
+    REQUIRE(storage.zscore("myzset", "b") == std::nullopt);
+    REQUIRE(storage.zscore("myzset", "a").has_value());
+}
+
+TEST_CASE("zpopmin breaks ties by member order", "[storage]") {
+    auto path = temp_aof_path("zpopmin_tie");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "b"}, {1.0, "a"}});
+    auto popped = storage.zpopmin("myzset");
+    REQUIRE(popped->first == "a");
+}
+
+TEST_CASE("zpopmin returns nullopt for a missing or empty zset", "[storage]") {
+    auto path = temp_aof_path("zpopmin_missing");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    REQUIRE(storage.zpopmin("missing") == std::nullopt);
+}
+
+TEST_CASE("zpopmin removes the key entirely once the last member is popped", "[storage]") {
+    auto path = temp_aof_path("zpopmin_empty");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "only"}});
+    storage.zpopmin("myzset");
+    REQUIRE_FALSE(storage.exists("myzset"));
+}
+
+TEST_CASE("zpopmax removes and returns the highest-scoring member", "[storage]") {
+    auto path = temp_aof_path("zpopmax");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{3.0, "a"}, {1.0, "b"}, {2.0, "c"}});
+    auto popped = storage.zpopmax("myzset");
+    REQUIRE(popped.has_value());
+    REQUIRE(popped->first == "a");
+    REQUIRE(popped->second == 3.0);
+    REQUIRE(storage.zscore("myzset", "a") == std::nullopt);
+    REQUIRE(storage.zscore("myzset", "c").has_value());
+}
+
+TEST_CASE("zpopmax returns nullopt for a missing or empty zset", "[storage]") {
+    auto path = temp_aof_path("zpopmax_missing");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    REQUIRE(storage.zpopmax("missing") == std::nullopt);
+}

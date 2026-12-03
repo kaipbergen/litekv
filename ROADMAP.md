@@ -153,7 +153,7 @@ Progress is tracked by checking items off below (`- [ ]` → `- [x] (Day N, YYYY
 - [x] ZINCRBY (Day 16, 2026-09-08)
 - [x] ZRANK / ZREVRANK (Day 18, 2026-11-30)
 - [x] ZREM (Day 16, 2026-09-08)
-- [ ] ZRANGEBYSCORE / ZCOUNT
+- [x] ZRANGEBYSCORE / ZCOUNT (Day 19, 2026-12-03)
 - [x] ZPOPMIN / ZPOPMAX (Day 18, 2026-11-30)
 - [ ] ZUNIONSTORE / ZINTERSTORE
 

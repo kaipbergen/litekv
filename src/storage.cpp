@@ -1103,19 +1103,25 @@ std::optional<double> Storage::zscore(const std::string& key, const std::string&
     return mit->second;
 }
 
+static std::vector<std::pair<double, std::string>> sorted_zset_members(
+        const std::unordered_map<std::string, double>& zset) {
+    std::vector<std::pair<double, std::string>> sorted;
+    sorted.reserve(zset.size());
+    for (const auto& [member, score] : zset) sorted.emplace_back(score, member);
+    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
+        if (a.first != b.first) return a.first < b.first;
+        return a.second < b.second;
+    });
+    return sorted;
+}
+
 std::vector<std::string> Storage::zrange(const std::string& key, long long start, long long stop) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<std::string> result;
     auto it = zsets_.find(key);
     if (it == zsets_.end()) return result;
 
-    std::vector<std::pair<double, std::string>> sorted;
-    sorted.reserve(it->second.size());
-    for (const auto& [member, score] : it->second) sorted.emplace_back(score, member);
-    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
-        if (a.first != b.first) return a.first < b.first;
-        return a.second < b.second;
-    });
+    auto sorted = sorted_zset_members(it->second);
 
     long long len = static_cast<long long>(sorted.size());
     if (len == 0) return result;
@@ -1133,13 +1139,7 @@ static std::optional<long long> find_zset_rank(const std::unordered_map<std::str
                                                  const std::string& member, bool reverse) {
     if (zset.find(member) == zset.end()) return std::nullopt;
 
-    std::vector<std::pair<double, std::string>> sorted;
-    sorted.reserve(zset.size());
-    for (const auto& [m, score] : zset) sorted.emplace_back(score, m);
-    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
-        if (a.first != b.first) return a.first < b.first;
-        return a.second < b.second;
-    });
+    auto sorted = sorted_zset_members(zset);
     if (reverse) std::reverse(sorted.begin(), sorted.end());
 
     for (size_t i = 0; i < sorted.size(); i++) {
@@ -1230,6 +1230,45 @@ std::optional<double> Storage::zincrby(const std::string& key, double delta, con
     zset[member] = updated;
     append_aof("ZADD " + key + " " + format_double(updated) + " " + member);
     return updated;
+}
+
+std::vector<std::pair<std::string, double>> Storage::zrangebyscore(const std::string& key, double min,
+                                                                      bool min_exclusive, double max,
+                                                                      bool max_exclusive, long long offset,
+                                                                      long long count) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<std::pair<std::string, double>> result;
+    auto it = zsets_.find(key);
+    if (it == zsets_.end()) return result;
+
+    auto sorted = sorted_zset_members(it->second);
+    for (const auto& [score, member] : sorted) {
+        if (min_exclusive ? score <= min : score < min) continue;
+        if (max_exclusive ? score >= max : score > max) continue;
+        result.emplace_back(member, score);
+    }
+
+    if (offset > 0) {
+        if (offset >= static_cast<long long>(result.size())) return {};
+        result.erase(result.begin(), result.begin() + offset);
+    }
+    if (count >= 0 && static_cast<long long>(result.size()) > count) result.resize(static_cast<size_t>(count));
+    return result;
+}
+
+long long Storage::zcount(const std::string& key, double min, bool min_exclusive, double max, bool max_exclusive) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = zsets_.find(key);
+    if (it == zsets_.end()) return 0;
+
+    long long count = 0;
+    for (const auto& [member, score] : it->second) {
+        (void)member;
+        if (min_exclusive ? score <= min : score < min) continue;
+        if (max_exclusive ? score >= max : score > max) continue;
+        count++;
+    }
+    return count;
 }
 
 std::optional<long long> Storage::hincrby(const std::string& key, const std::string& field, long long delta) {

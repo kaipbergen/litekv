@@ -90,6 +90,31 @@ static std::string format_score(double value) {
     return std::string(buf);
 }
 
+// Parses a ZRANGEBYSCORE/ZCOUNT bound: "-inf"/"+inf" (unbounded) or a float, optionally
+// prefixed with "(" for an exclusive bound, e.g. "(5" means score > 5 rather than score >= 5.
+static bool parse_score_bound(const std::string& token, double& value, bool& exclusive) {
+    std::string s = token;
+    exclusive = !s.empty() && s[0] == '(';
+    if (exclusive) s.erase(0, 1);
+
+    if (s == "inf" || s == "+inf") {
+        value = std::numeric_limits<double>::infinity();
+        return true;
+    }
+    if (s == "-inf") {
+        value = -std::numeric_limits<double>::infinity();
+        return true;
+    }
+    try {
+        size_t pos;
+        value = std::stod(s, &pos);
+        if (pos != s.size()) return false;
+    } catch (...) {
+        return false;
+    }
+    return true;
+}
+
 void Server::start() {
     server_fd_ = socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd_ < 0) throw std::runtime_error("Failed to create socket");
@@ -1208,6 +1233,56 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
             propagate_to_replicas(raw_copy, db_idx);
         }
         return Parser::bulk_response(format_score(updated.value()));
+    }
+    else if (cmd.name == "ZRANGEBYSCORE") {
+        if (cmd.args.size() < 3) return Parser::error_response("wrong number of arguments for ZRANGEBYSCORE");
+        double min, max;
+        bool min_exclusive, max_exclusive;
+        if (!parse_score_bound(cmd.args[1], min, min_exclusive) ||
+            !parse_score_bound(cmd.args[2], max, max_exclusive)) {
+            return Parser::error_response("min or max is not a float");
+        }
+        bool with_scores = false;
+        long long offset = 0, count = -1;
+        for (size_t i = 3; i < cmd.args.size(); i++) {
+            std::string opt = cmd.args[i];
+            for (auto& c : opt) c = static_cast<char>(toupper(c));
+            if (opt == "WITHSCORES") {
+                with_scores = true;
+            } else if (opt == "LIMIT" && i + 2 < cmd.args.size()) {
+                try {
+                    size_t pos;
+                    offset = std::stoll(cmd.args[i + 1], &pos);
+                    if (pos != cmd.args[i + 1].size()) return Parser::error_response("value is not an integer or out of range");
+                    count = std::stoll(cmd.args[i + 2], &pos);
+                    if (pos != cmd.args[i + 2].size()) return Parser::error_response("value is not an integer or out of range");
+                } catch (...) {
+                    return Parser::error_response("value is not an integer or out of range");
+                }
+                i += 2;
+            } else {
+                return Parser::error_response("syntax error");
+            }
+        }
+        auto items = storage_.zrangebyscore(cmd.args[0], min, min_exclusive, max, max_exclusive, offset, count);
+        std::vector<std::optional<std::string>> values;
+        values.reserve(items.size() * (with_scores ? 2 : 1));
+        for (const auto& [member, score] : items) {
+            values.push_back(member);
+            if (with_scores) values.push_back(format_score(score));
+        }
+        return Parser::array_response(values);
+    }
+    else if (cmd.name == "ZCOUNT") {
+        if (cmd.args.size() < 3) return Parser::error_response("wrong number of arguments for ZCOUNT");
+        double min, max;
+        bool min_exclusive, max_exclusive;
+        if (!parse_score_bound(cmd.args[1], min, min_exclusive) ||
+            !parse_score_bound(cmd.args[2], max, max_exclusive)) {
+            return Parser::error_response("min or max is not a float");
+        }
+        long long count = storage_.zcount(cmd.args[0], min, min_exclusive, max, max_exclusive);
+        return Parser::integer_response(count);
     }
     else if (cmd.name == "EXISTS") {
         if (cmd.args.size() < 1) return Parser::error_response("wrong number of arguments for EXISTS");

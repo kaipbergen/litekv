@@ -101,6 +101,10 @@ public:
     std::optional<std::pair<std::string, double>> zpopmin(const std::string& key);
     std::optional<std::pair<std::string, double>> zpopmax(const std::string& key);
     std::optional<double> zincrby(const std::string& key, double delta, const std::string& member);
+    std::vector<std::pair<std::string, double>> zrangebyscore(const std::string& key, double min, bool min_exclusive,
+                                                                 double max, bool max_exclusive,
+                                                                 long long offset, long long count);
+    long long zcount(const std::string& key, double min, bool min_exclusive, double max, bool max_exclusive);
     void flush();
     void load_aof();
     bool save();

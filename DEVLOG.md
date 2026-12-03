@@ -1,5 +1,42 @@
 # Dev Log
 
+## 2026-12-03
+
+Picked up the first idea from the last entry: `ZRANGEBYSCORE` / `ZCOUNT`, the
+next sorted-set gap in `ROADMAP.md`.
+
+- `Storage::zrangebyscore` / `Storage::zcount` in `src/storage.cpp`. Both take
+  plain `(double, bool exclusive)` pairs for the min/max bounds — parsing
+  Redis's score-bound syntax (`-inf`/`+inf`, a leading `(` for an exclusive
+  bound) lives in `server.cpp`'s new `parse_score_bound` helper, same split
+  as `ZADD`'s float parsing already uses.
+- Factored the score-sorting code that `zrange` and the `zrank`/`zrevrank`
+  helper each had their own copy of into one `sorted_zset_members` function,
+  since `zrangebyscore` needed the same ordering and three copies felt like
+  one too many. `zcount` doesn't need the sort at all — it just counts
+  matches directly off the unordered map.
+- `ZRANGEBYSCORE` supports `WITHSCORES` and `LIMIT offset count`, matching
+  real Redis syntax closely enough that `redis-cli` works against it
+  unmodified. Verified by hand against a running instance: inclusive and
+  exclusive bounds, `-inf`/`+inf`, `LIMIT`, and the `ERR min or max is not a
+  float` / `ERR syntax error` failure paths.
+- Both are read-only, so neither needed an entry in the replica
+  read-only-command set or AOF/replication propagation.
+- New Catch2 cases in `tests/test_storage.cpp` cover inclusive and exclusive
+  ranges, `-inf`/`+inf`, `LIMIT` (including offset past the match count), and
+  missing keys. Full suite is at 114 cases / 318 assertions, still green.
+
+Ideas for next time:
+- `HRANDFIELD` — still the oldest open item from two entries ago; hashes are
+  the last collection type without a "pick one without knowing the contents"
+  command.
+- `ZUNIONSTORE` / `ZINTERSTORE` — natural follow-up now that `ZRANGEBYSCORE`
+  established the score-bound parsing helper; these need a different kind of
+  per-key weighting instead, but share the "combine two zsets" shape.
+- The `EXPIRE`/`PEXPIRE` relative-TTL replication question flagged two
+  entries ago is still open — worth a dedicated look before any more
+  TTL-adjacent commands land.
+
 ## 2026-11-30
 
 Worked through all three ideas from the last entry, plus one more sorted-set

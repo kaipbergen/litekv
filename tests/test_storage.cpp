@@ -10,6 +10,7 @@
 #include <iterator>
 #include <utime.h>
 #include <ctime>
+#include <limits>
 
 using namespace litekv;
 
@@ -1186,4 +1187,91 @@ TEST_CASE("zpopmax returns nullopt for a missing or empty zset", "[storage]") {
     Storage storage(path);
 
     REQUIRE(storage.zpopmax("missing") == std::nullopt);
+}
+
+TEST_CASE("zrangebyscore returns members within an inclusive score range, in ascending order", "[storage]") {
+    auto path = temp_aof_path("zrangebyscore");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "a"}, {2.0, "b"}, {3.0, "c"}, {4.0, "d"}});
+    auto result = storage.zrangebyscore("myzset", 2.0, false, 3.0, false, 0, -1);
+
+    REQUIRE(result.size() == 2);
+    REQUIRE(result[0] == std::make_pair(std::string("b"), 2.0));
+    REQUIRE(result[1] == std::make_pair(std::string("c"), 3.0));
+}
+
+TEST_CASE("zrangebyscore excludes bounds marked exclusive", "[storage]") {
+    auto path = temp_aof_path("zrangebyscore_exclusive");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "a"}, {2.0, "b"}, {3.0, "c"}});
+    auto result = storage.zrangebyscore("myzset", 1.0, true, 3.0, true, 0, -1);
+
+    REQUIRE(result.size() == 1);
+    REQUIRE(result[0].first == "b");
+}
+
+TEST_CASE("zrangebyscore treats +/- infinity as unbounded", "[storage]") {
+    auto path = temp_aof_path("zrangebyscore_inf");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "a"}, {2.0, "b"}});
+    auto result = storage.zrangebyscore("myzset", -std::numeric_limits<double>::infinity(), false,
+                                         std::numeric_limits<double>::infinity(), false, 0, -1);
+
+    REQUIRE(result.size() == 2);
+}
+
+TEST_CASE("zrangebyscore applies offset and count like LIMIT", "[storage]") {
+    auto path = temp_aof_path("zrangebyscore_limit");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "a"}, {2.0, "b"}, {3.0, "c"}, {4.0, "d"}});
+    auto result = storage.zrangebyscore("myzset", 1.0, false, 4.0, false, 1, 2);
+
+    REQUIRE(result.size() == 2);
+    REQUIRE(result[0].first == "b");
+    REQUIRE(result[1].first == "c");
+}
+
+TEST_CASE("zrangebyscore returns empty when offset exceeds the match count", "[storage]") {
+    auto path = temp_aof_path("zrangebyscore_offset_overflow");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "a"}, {2.0, "b"}});
+    auto result = storage.zrangebyscore("myzset", 1.0, false, 2.0, false, 5, -1);
+
+    REQUIRE(result.empty());
+}
+
+TEST_CASE("zrangebyscore returns empty for a missing key", "[storage]") {
+    auto path = temp_aof_path("zrangebyscore_missing");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    REQUIRE(storage.zrangebyscore("missing", 0.0, false, 10.0, false, 0, -1).empty());
+}
+
+TEST_CASE("zcount counts members within an inclusive score range", "[storage]") {
+    auto path = temp_aof_path("zcount");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "a"}, {2.0, "b"}, {3.0, "c"}, {4.0, "d"}});
+    REQUIRE(storage.zcount("myzset", 2.0, false, 3.0, false) == 2);
+    REQUIRE(storage.zcount("myzset", 2.0, true, 3.0, true) == 0);
+}
+
+TEST_CASE("zcount returns 0 for a missing key", "[storage]") {
+    auto path = temp_aof_path("zcount_missing");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    REQUIRE(storage.zcount("missing", 0.0, false, 10.0, false) == 0);
 }

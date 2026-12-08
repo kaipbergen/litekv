@@ -894,6 +894,8 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
         if (storage_.hlen(cmd.args[0]) > 0) return std::string("+hash\r\n");
         if (storage_.llen(cmd.args[0]) > 0) return std::string("+list\r\n");
         if (!storage_.smembers(cmd.args[0]).empty()) return std::string("+set\r\n");
+        auto encoding = storage_.object_encoding(cmd.args[0]);
+        if (encoding.has_value() && encoding.value() == "skiplist") return std::string("+zset\r\n");
         return storage_.exists(cmd.args[0]) ? std::string("+string\r\n") : std::string("+none\r\n");
     }
     else if (cmd.name == "MGET") {

@@ -501,6 +501,7 @@ bool Storage::del(const std::string& key) {
     if (hashes_.erase(key) > 0) deleted = true;
     if (lists_.erase(key) > 0) deleted = true;
     if (sets_.erase(key) > 0) deleted = true;
+    if (zsets_.erase(key) > 0) deleted = true;
     if (deleted) append_aof("DEL " + key);
     return deleted;
 }
@@ -518,7 +519,8 @@ bool Storage::exists(const std::string& key) {
     }
     if (hashes_.find(key) != hashes_.end()) return true;
     if (lists_.find(key) != lists_.end()) return true;
-    return sets_.find(key) != sets_.end();
+    if (sets_.find(key) != sets_.end()) return true;
+    return zsets_.find(key) != zsets_.end();
 }
 
 long long Storage::touch(const std::vector<std::string>& keys) {
@@ -539,6 +541,7 @@ long long Storage::touch(const std::vector<std::string>& keys) {
         if (hashes_.find(key) != hashes_.end()) { count++; continue; }
         if (lists_.find(key) != lists_.end()) { count++; continue; }
         if (sets_.find(key) != sets_.end()) { count++; continue; }
+        if (zsets_.find(key) != zsets_.end()) { count++; continue; }
     }
     return count;
 }
@@ -1582,6 +1585,7 @@ void Storage::load_from_path(const std::string& path) {
             hashes_.erase(key);
             lists_.erase(key);
             sets_.erase(key);
+            zsets_.erase(key);
         } else if (cmd == "HSET") {
             std::string key, field, value;
             ss >> key >> field >> value;

@@ -843,6 +843,23 @@ TEST_CASE("del removes a set key", "[storage]") {
     REQUIRE_FALSE(storage.exists("myset"));
 }
 
+TEST_CASE("del, exists, and touch all recognize a zset-only key", "[storage]") {
+    // A key that exists only as a sorted set (never touched any of the other
+    // collection maps) used to be invisible to exists()/touch() and del() would
+    // report it as already gone without actually erasing zsets_[key].
+    auto path = temp_aof_path("zset_key_visibility");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "a"}});
+    REQUIRE(storage.exists("myzset"));
+    REQUIRE(storage.touch(std::vector<std::string>{"myzset"}) == 1);
+
+    REQUIRE(storage.del("myzset"));
+    REQUIRE_FALSE(storage.exists("myzset"));
+    REQUIRE(storage.zscore("myzset", "a") == std::nullopt);
+}
+
 TEST_CASE("flush clears all keys", "[storage]") {
     auto path = temp_aof_path("flush");
     std::remove(path.c_str());

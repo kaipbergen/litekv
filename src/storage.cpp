@@ -1285,6 +1285,97 @@ long long Storage::zcount(const std::string& key, double min, bool min_exclusive
     return count;
 }
 
+namespace {
+double apply_aggregate(ZAggregate agg, double current, double next) {
+    switch (agg) {
+        case ZAggregate::MIN: return std::min(current, next);
+        case ZAggregate::MAX: return std::max(current, next);
+        case ZAggregate::SUM:
+        default: return current + next;
+    }
+}
+} // namespace
+
+// Caller must hold mutex_. Combines the (already weighted) scores from `keys` into
+// `dest`, replacing whatever was previously stored there, and returns the resulting
+// cardinality. `intersect` selects ZINTERSTORE semantics (member must be present in
+// every key) over ZUNIONSTORE semantics (member present in any key).
+long long Storage::zstore_combine(const std::string& dest, const std::vector<std::string>& keys,
+                                   const std::vector<double>& weights, ZAggregate agg,
+                                   bool intersect) {
+    std::unordered_map<std::string, double> result;
+
+    if (intersect) {
+        auto first = zsets_.find(keys[0]);
+        if (first != zsets_.end()) {
+            for (const auto& [member, score] : first->second) {
+                double acc = score * weights[0];
+                bool in_all = true;
+                for (size_t i = 1; i < keys.size(); i++) {
+                    auto it = zsets_.find(keys[i]);
+                    if (it == zsets_.end()) { in_all = false; break; }
+                    auto mit = it->second.find(member);
+                    if (mit == it->second.end()) { in_all = false; break; }
+                    acc = apply_aggregate(agg, acc, mit->second * weights[i]);
+                }
+                if (in_all) result[member] = acc;
+            }
+        }
+    } else {
+        for (size_t i = 0; i < keys.size(); i++) {
+            auto it = zsets_.find(keys[i]);
+            if (it == zsets_.end()) continue;
+            for (const auto& [member, score] : it->second) {
+                double weighted = score * weights[i];
+                auto rit = result.find(member);
+                if (rit == result.end()) {
+                    result.emplace(member, weighted);
+                } else {
+                    rit->second = apply_aggregate(agg, rit->second, weighted);
+                }
+            }
+        }
+    }
+
+    // Log as ZREM of the old members (if any) followed by ZADD of the new ones,
+    // reusing AOF opcodes load_from_path already understands instead of teaching it
+    // a third one; ZUNIONSTORE/ZINTERSTORE fully replace dest, so a plain ZADD
+    // wouldn't clear members that dropped out of the result.
+    auto old_it = zsets_.find(dest);
+    if (old_it != zsets_.end() && !old_it->second.empty()) {
+        std::string zrem_line = "ZREM " + dest;
+        for (const auto& [member, score] : old_it->second) {
+            (void)score;
+            zrem_line += " " + member;
+        }
+        append_aof(zrem_line);
+    }
+
+    if (result.empty()) {
+        zsets_.erase(dest);
+    } else {
+        zsets_[dest] = result;
+        std::string zadd_line = "ZADD " + dest;
+        for (const auto& [member, score] : result) {
+            zadd_line += " " + format_double(score) + " " + member;
+        }
+        append_aof(zadd_line);
+    }
+    return static_cast<long long>(result.size());
+}
+
+long long Storage::zunionstore(const std::string& dest, const std::vector<std::string>& keys,
+                                const std::vector<double>& weights, ZAggregate agg) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return zstore_combine(dest, keys, weights, agg, /*intersect=*/false);
+}
+
+long long Storage::zinterstore(const std::string& dest, const std::vector<std::string>& keys,
+                                const std::vector<double>& weights, ZAggregate agg) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return zstore_combine(dest, keys, weights, agg, /*intersect=*/true);
+}
+
 std::optional<long long> Storage::hincrby(const std::string& key, const std::string& field, long long delta) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto& fields = hashes_[key];

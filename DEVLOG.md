@@ -1,5 +1,50 @@
 # Dev Log
 
+## 2026-12-08
+
+Picked up the open replication question and the first idea from the last
+entry, plus one more bug found along the way:
+
+- Fixed a real replication drift bug: `EXPIRE`/`PEXPIRE` were forwarding the
+  raw relative command to replicas, so a replica's TTL countdown started
+  whenever it actually processed the command (always a little later than
+  the master, due to network/backlog delay) rather than from when the
+  master ran it. Both now propagate the absolute deadline as `PEXPIREAT`,
+  the same fix real Redis uses and the same shape of problem `SPOP` already
+  had to dodge. Verified with a new integration test that acts as a
+  bare-bones replica (does the `REPLCONF PSYNC` handshake, then reads the
+  raw propagated RESP bytes) and confirmed it fails against the old
+  behavior and passes against the fix.
+- `HRANDFIELD` - the last "pick one without knowing the contents" gap,
+  mirroring `SRANDMEMBER` for hashes.
+- `ZUNIONSTORE` / `ZINTERSTORE`, with `WEIGHTS` and `AGGREGATE SUM|MIN|MAX`
+  matching real Redis syntax. Destination fully replaces whatever was there
+  before; AOF logs this as a `ZREM` of the old members (if any) followed by
+  a `ZADD` of the new ones, reusing opcodes `load_from_path` already
+  understands instead of teaching it a third one.
+- While building `ZUNIONSTORE`, noticed `Storage::del`/`exists`/`touch` and
+  the AOF `DEL` replay case all checked `data_`/`hashes_`/`lists_`/`sets_`
+  but never `zsets_` - a key holding only a sorted set was invisible to
+  `EXISTS`/`TOUCH`, reported as "none" by `TYPE`, and `DEL` would claim
+  success without actually freeing it. Fixed all four spots; a key only
+  reachable through `ZADD` had effectively no way to be deleted before this.
+
+Full suite is now at 342 assertions / 124 test cases, still green, plus a
+new `integration_expire_propagation.py` script. Re-ran both existing
+integration scripts after every change today.
+
+Ideas for next time:
+- `SDIFF` / `SINTER` / `SUNION` (+ `STORE` variants) - the next "combine
+  sets" gap, same shape of work as today's `ZUNIONSTORE`/`ZINTERSTORE`.
+- `HSCAN` / `SSCAN` - hashes and sets still only have the full-fetch
+  `HGETALL`/`SMEMBERS`, no cursor-based iteration like `SCAN` already gives
+  keys.
+- `ZCARD` is conspicuously missing - every other collection type has a
+  cardinality command (`HLEN`, `LLEN`, `SCARD`) but sorted sets don't, and
+  `TYPE`'s zset fix today had to go through `OBJECT ENCODING` instead of a
+  direct check for exactly this reason.
+
+
 ## 2026-12-03
 
 Picked up the first idea from the last entry: `ZRANGEBYSCORE` / `ZCOUNT`, the

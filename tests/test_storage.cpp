@@ -1313,3 +1313,95 @@ TEST_CASE("zcount returns 0 for a missing key", "[storage]") {
 
     REQUIRE(storage.zcount("missing", 0.0, false, 10.0, false) == 0);
 }
+
+TEST_CASE("zunionstore combines members present in either key, summing scores by default", "[storage]") {
+    auto path = temp_aof_path("zunionstore_sum");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("z1", {{1.0, "a"}, {2.0, "b"}});
+    storage.zadd("z2", {{10.0, "b"}, {20.0, "c"}});
+
+    long long card = storage.zunionstore("dest", {"z1", "z2"}, {1.0, 1.0}, ZAggregate::SUM);
+    REQUIRE(card == 3);
+    REQUIRE(storage.zscore("dest", "a") == 1.0);
+    REQUIRE(storage.zscore("dest", "b") == 12.0);
+    REQUIRE(storage.zscore("dest", "c") == 20.0);
+}
+
+TEST_CASE("zunionstore applies per-key weights", "[storage]") {
+    auto path = temp_aof_path("zunionstore_weights");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("z1", {{1.0, "a"}});
+    storage.zadd("z2", {{1.0, "a"}});
+
+    storage.zunionstore("dest", {"z1", "z2"}, {2.0, 3.0}, ZAggregate::SUM);
+    REQUIRE(storage.zscore("dest", "a") == 5.0);
+}
+
+TEST_CASE("zunionstore MAX aggregate keeps the higher weighted score", "[storage]") {
+    auto path = temp_aof_path("zunionstore_max");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("z1", {{5.0, "a"}});
+    storage.zadd("z2", {{9.0, "a"}});
+
+    storage.zunionstore("dest", {"z1", "z2"}, {1.0, 1.0}, ZAggregate::MAX);
+    REQUIRE(storage.zscore("dest", "a") == 9.0);
+}
+
+TEST_CASE("zunionstore treats a missing input key as an empty set", "[storage]") {
+    auto path = temp_aof_path("zunionstore_missing_input");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("z1", {{1.0, "a"}});
+
+    long long card = storage.zunionstore("dest", {"z1", "missing"}, {1.0, 1.0}, ZAggregate::SUM);
+    REQUIRE(card == 1);
+    REQUIRE(storage.zscore("dest", "a") == 1.0);
+}
+
+TEST_CASE("zunionstore fully replaces a pre-existing destination", "[storage]") {
+    auto path = temp_aof_path("zunionstore_replace");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("dest", {{99.0, "stale"}});
+    storage.zadd("z1", {{1.0, "a"}});
+
+    storage.zunionstore("dest", {"z1"}, {1.0}, ZAggregate::SUM);
+    REQUIRE(storage.zscore("dest", "stale") == std::nullopt);
+    REQUIRE(storage.zscore("dest", "a") == 1.0);
+}
+
+TEST_CASE("zinterstore keeps only members present in every key", "[storage]") {
+    auto path = temp_aof_path("zinterstore");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("z1", {{1.0, "a"}, {2.0, "b"}});
+    storage.zadd("z2", {{10.0, "b"}, {20.0, "c"}});
+
+    long long card = storage.zinterstore("dest", {"z1", "z2"}, {1.0, 1.0}, ZAggregate::SUM);
+    REQUIRE(card == 1);
+    REQUIRE(storage.zscore("dest", "b") == 12.0);
+    REQUIRE(storage.zscore("dest", "a") == std::nullopt);
+}
+
+TEST_CASE("zinterstore deletes a pre-existing destination when the result is empty", "[storage]") {
+    auto path = temp_aof_path("zinterstore_empty");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("dest", {{1.0, "stale"}});
+    storage.zadd("z1", {{1.0, "a"}});
+    storage.zadd("z2", {{1.0, "b"}});
+
+    long long card = storage.zinterstore("dest", {"z1", "z2"}, {1.0, 1.0}, ZAggregate::SUM);
+    REQUIRE(card == 0);
+    REQUIRE(storage.zscore("dest", "stale") == std::nullopt);
+}

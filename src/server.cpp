@@ -40,6 +40,7 @@ const std::unordered_set<std::string>& write_command_names() {
         "LPUSH", "RPUSH", "LPOP", "RPOP",
         "SADD", "SREM", "SPOP",
         "ZADD", "ZREM", "ZINCRBY", "ZPOPMIN", "ZPOPMAX",
+        "ZUNIONSTORE", "ZINTERSTORE",
     };
     return kWriteCommands;
 }
@@ -113,6 +114,61 @@ static bool parse_score_bound(const std::string& token, double& value, bool& exc
         return false;
     }
     return true;
+}
+
+// Parses the argument tail ZUNIONSTORE and ZINTERSTORE share: numkeys, that many
+// source keys, and the optional WEIGHTS/AGGREGATE clauses. Returns an empty string
+// on success with keys/weights/agg filled in, or an error message otherwise.
+static std::string parse_zstore_args(const std::vector<std::string>& args,
+                                      std::vector<std::string>& keys,
+                                      std::vector<double>& weights,
+                                      ZAggregate& agg) {
+    long long numkeys;
+    try {
+        size_t pos;
+        numkeys = std::stoll(args[1], &pos);
+        if (pos != args[1].size()) return "value is not an integer or out of range";
+    } catch (...) {
+        return "value is not an integer or out of range";
+    }
+    if (numkeys <= 0) return "at least 1 input key is needed for ZUNIONSTORE/ZINTERSTORE";
+    size_t numkeys_sz = static_cast<size_t>(numkeys);
+    if (args.size() < 2 + numkeys_sz) return "syntax error";
+
+    keys.assign(args.begin() + 2, args.begin() + 2 + numkeys_sz);
+    weights.assign(numkeys_sz, 1.0);
+    agg = ZAggregate::SUM;
+
+    size_t i = 2 + numkeys_sz;
+    while (i < args.size()) {
+        std::string opt = args[i];
+        for (auto& c : opt) c = static_cast<char>(toupper(c));
+        if (opt == "WEIGHTS") {
+            if (i + numkeys_sz >= args.size()) return "syntax error";
+            for (size_t k = 0; k < numkeys_sz; k++) {
+                const std::string& w = args[i + 1 + k];
+                try {
+                    size_t pos;
+                    weights[k] = std::stod(w, &pos);
+                    if (pos != w.size()) return "weight value is not a float";
+                } catch (...) {
+                    return "weight value is not a float";
+                }
+            }
+            i += 1 + numkeys_sz;
+        } else if (opt == "AGGREGATE" && i + 1 < args.size()) {
+            std::string a = args[i + 1];
+            for (auto& c : a) c = static_cast<char>(toupper(c));
+            if (a == "SUM") agg = ZAggregate::SUM;
+            else if (a == "MIN") agg = ZAggregate::MIN;
+            else if (a == "MAX") agg = ZAggregate::MAX;
+            else return "syntax error";
+            i += 2;
+        } else {
+            return "syntax error";
+        }
+    }
+    return "";
 }
 
 void Server::start() {
@@ -1291,6 +1347,25 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
         }
         long long count = storage_.zcount(cmd.args[0], min, min_exclusive, max, max_exclusive);
         return Parser::integer_response(count);
+    }
+    else if (cmd.name == "ZUNIONSTORE" || cmd.name == "ZINTERSTORE") {
+        if (cmd.args.size() < 3) {
+            return Parser::error_response("wrong number of arguments for " + cmd.name);
+        }
+        std::vector<std::string> keys;
+        std::vector<double> weights;
+        ZAggregate agg;
+        std::string err = parse_zstore_args(cmd.args, keys, weights, agg);
+        if (!err.empty()) return Parser::error_response(err);
+
+        long long card = (cmd.name == "ZUNIONSTORE")
+            ? storage_.zunionstore(cmd.args[0], keys, weights, agg)
+            : storage_.zinterstore(cmd.args[0], keys, weights, agg);
+        if (role_ == Role::MASTER) {
+            std::string raw_copy(raw);
+            propagate_to_replicas(raw_copy, db_idx);
+        }
+        return Parser::integer_response(card);
     }
     else if (cmd.name == "EXISTS") {
         if (cmd.args.size() < 1) return Parser::error_response("wrong number of arguments for EXISTS");

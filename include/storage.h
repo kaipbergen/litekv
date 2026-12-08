@@ -25,6 +25,7 @@ struct Entry {
 
 enum class AofFsyncPolicy { ALWAYS, EVERYSEC, NO };
 enum class EvictionPolicy { LRU, LFU, RANDOM };
+enum class ZAggregate { SUM, MIN, MAX };
 
 class Storage {
 public:
@@ -106,6 +107,10 @@ public:
                                                                  double max, bool max_exclusive,
                                                                  long long offset, long long count);
     long long zcount(const std::string& key, double min, bool min_exclusive, double max, bool max_exclusive);
+    long long zunionstore(const std::string& dest, const std::vector<std::string>& keys,
+                           const std::vector<double>& weights, ZAggregate agg);
+    long long zinterstore(const std::string& dest, const std::vector<std::string>& keys,
+                           const std::vector<double>& weights, ZAggregate agg);
     void flush();
     void load_aof();
     bool save();
@@ -150,6 +155,8 @@ private:
     void evict_lfu();
     void evict_random();
     void touch(const std::string& key);
+    long long zstore_combine(const std::string& dest, const std::vector<std::string>& keys,
+                              const std::vector<double>& weights, ZAggregate agg, bool intersect);
     std::vector<std::vector<std::string>> dump_commands_locked();
     void fsync_aof_locked();
     void start_fsync_thread();

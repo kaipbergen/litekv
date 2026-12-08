@@ -1005,6 +1005,12 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
         std::vector<std::optional<std::string>> values(values_vec.begin(), values_vec.end());
         return Parser::array_response(values);
     }
+    else if (cmd.name == "HRANDFIELD") {
+        if (cmd.args.size() < 1) return Parser::error_response("wrong number of arguments for HRANDFIELD");
+        auto field = storage_.hrandfield(cmd.args[0]);
+        if (!field.has_value()) return Parser::null_response();
+        return Parser::bulk_response(field.value());
+    }
     else if (cmd.name == "HINCRBY") {
         if (cmd.args.size() < 3) return Parser::error_response("wrong number of arguments for HINCRBY");
         long long delta;

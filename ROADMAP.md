@@ -145,7 +145,7 @@ Progress is tracked by checking items off below (`- [ ]` → `- [x] (Day N, YYYY
 - [ ] RPOPLPUSH
 - [x] HINCRBY / HINCRBYFLOAT (Day 17, 2026-11-23)
 - [x] HSETNX (Day 16, 2026-09-08)
-- [ ] HRANDFIELD
+- [x] HRANDFIELD (Day 20, 2026-12-08)
 - [ ] HSCAN
 - [x] SPOP / SRANDMEMBER (Day 18, 2026-11-30)
 - [ ] SDIFF / SINTER / SUNION (+ STORE variants)

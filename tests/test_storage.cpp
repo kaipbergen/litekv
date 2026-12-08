@@ -551,6 +551,27 @@ TEST_CASE("hvals returns all field values", "[storage]") {
     REQUIRE(values == std::vector<std::string>{"30", "alice"});
 }
 
+TEST_CASE("hrandfield returns a field without removing it", "[storage]") {
+    auto path = temp_aof_path("hrandfield");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.hset("user", "name", "alice");
+    storage.hset("user", "age", "30");
+    auto field = storage.hrandfield("user");
+    REQUIRE(field.has_value());
+    REQUIRE(storage.hlen("user") == 2);
+    REQUIRE(storage.hexists("user", field.value()));
+}
+
+TEST_CASE("hrandfield returns nullopt for a missing or empty hash", "[storage]") {
+    auto path = temp_aof_path("hrandfield_missing");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    REQUIRE(storage.hrandfield("missing") == std::nullopt);
+}
+
 TEST_CASE("hincrby creates and increments an integer field", "[storage]") {
     auto path = temp_aof_path("hincrby");
     std::remove(path.c_str());

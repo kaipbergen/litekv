@@ -865,6 +865,17 @@ std::vector<std::string> Storage::hvals(const std::string& key) {
     return result;
 }
 
+std::optional<std::string> Storage::hrandfield(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = hashes_.find(key);
+    if (it == hashes_.end() || it->second.empty()) return std::nullopt;
+
+    static thread_local std::mt19937_64 rng(std::random_device{}());
+    std::uniform_int_distribution<size_t> dist(0, it->second.size() - 1);
+    auto field_it = std::next(it->second.begin(), static_cast<long>(dist(rng)));
+    return field_it->first;
+}
+
 long long Storage::lpush(const std::string& key, const std::vector<std::string>& values) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto& lst = lists_[key];

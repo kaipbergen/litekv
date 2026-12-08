@@ -1312,8 +1312,16 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
         }
         bool ok = storage_.expire(cmd.args[0], seconds);
         if (ok && role_ == Role::MASTER) {
-            std::string raw_copy(raw);
-            propagate_to_replicas(raw_copy, db_idx);
+            // Propagate the absolute deadline (PEXPIREAT), not the raw relative EXPIRE:
+            // by the time a replica (or a resynced partial-resume reader of the backlog)
+            // applies it, network/queueing delay would otherwise make its TTL start a
+            // little later than the master's, drifting the two apart.
+            auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            long long abs_ms = now_ms + static_cast<long long>(seconds) * 1000;
+            std::string pexpireat_cmd = Parser::encode_command(
+                {"PEXPIREAT", cmd.args[0], std::to_string(abs_ms)});
+            propagate_to_replicas(pexpireat_cmd, db_idx);
         }
         return Parser::integer_response(ok ? 1 : 0);
     }
@@ -1338,8 +1346,14 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
         }
         bool ok = storage_.pexpire(cmd.args[0], millis);
         if (ok && role_ == Role::MASTER) {
-            std::string raw_copy(raw);
-            propagate_to_replicas(raw_copy, db_idx);
+            // Same reasoning as EXPIRE above: propagate the absolute deadline so the
+            // replica's TTL doesn't drift later by however long propagation took.
+            auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            long long abs_ms = now_ms + millis;
+            std::string pexpireat_cmd = Parser::encode_command(
+                {"PEXPIREAT", cmd.args[0], std::to_string(abs_ms)});
+            propagate_to_replicas(pexpireat_cmd, db_idx);
         }
         return Parser::integer_response(ok ? 1 : 0);
     }

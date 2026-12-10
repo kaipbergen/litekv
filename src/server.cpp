@@ -38,7 +38,7 @@ const std::unordered_set<std::string>& write_command_names() {
         "EXPIRE", "PERSIST", "PEXPIRE", "EXPIREAT", "PEXPIREAT",
         "HSET", "HSETNX", "HDEL", "HINCRBY", "HINCRBYFLOAT",
         "LPUSH", "RPUSH", "LPOP", "RPOP",
-        "SADD", "SREM", "SPOP",
+        "SADD", "SREM", "SPOP", "SDIFFSTORE", "SINTERSTORE", "SUNIONSTORE",
         "ZADD", "ZREM", "ZINCRBY", "ZPOPMIN", "ZPOPMAX",
         "ZUNIONSTORE", "ZINTERSTORE",
     };
@@ -1216,6 +1216,18 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
         auto members = storage_.sunion(cmd.args);
         std::vector<std::optional<std::string>> values(members.begin(), members.end());
         return Parser::array_response(values);
+    }
+    else if (cmd.name == "SDIFFSTORE" || cmd.name == "SINTERSTORE" || cmd.name == "SUNIONSTORE") {
+        if (cmd.args.size() < 2) return Parser::error_response("wrong number of arguments for " + cmd.name);
+        std::vector<std::string> keys(cmd.args.begin() + 1, cmd.args.end());
+        long long card = (cmd.name == "SDIFFSTORE") ? storage_.sdiffstore(cmd.args[0], keys)
+                        : (cmd.name == "SINTERSTORE") ? storage_.sinterstore(cmd.args[0], keys)
+                        : storage_.sunionstore(cmd.args[0], keys);
+        if (role_ == Role::MASTER) {
+            std::string raw_copy(raw);
+            propagate_to_replicas(raw_copy, db_idx);
+        }
+        return Parser::integer_response(card);
     }
     else if (cmd.name == "ZADD") {
         if (cmd.args.size() < 3 || (cmd.args.size() - 1) % 2 != 0) {

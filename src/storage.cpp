@@ -1084,6 +1084,54 @@ std::vector<std::string> Storage::sunion(const std::vector<std::string>& keys) {
     return std::vector<std::string>(result.begin(), result.end());
 }
 
+// Caller must hold mutex_. Shared by sdiffstore/sinterstore/sunionstore: writes `result`
+// into sets_[dest], replacing whatever was there before (same full-replace semantics as
+// ZUNIONSTORE/ZINTERSTORE), and returns the resulting cardinality. AOF logs an SREM of the
+// old destination members (if any) followed by an SADD of the new ones, reusing opcodes
+// load_from_path already understands instead of teaching it a third one.
+long long Storage::sstore_write_result(const std::string& dest, const std::vector<std::string>& result) {
+    auto old_it = sets_.find(dest);
+    if (old_it != sets_.end() && !old_it->second.empty()) {
+        std::string srem_line = "SREM " + dest;
+        for (const auto& m : old_it->second) srem_line += " " + m;
+        append_aof(srem_line);
+    }
+
+    if (result.empty()) {
+        sets_.erase(dest);
+    } else {
+        sets_[dest] = std::unordered_set<std::string>(result.begin(), result.end());
+        std::string sadd_line = "SADD " + dest;
+        for (const auto& m : result) sadd_line += " " + m;
+        append_aof(sadd_line);
+    }
+    return static_cast<long long>(result.size());
+}
+
+long long Storage::sdiffstore(const std::string& dest, const std::vector<std::string>& keys) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto result = sdiff_or_sinter(sets_, keys, /*want_intersection=*/false);
+    return sstore_write_result(dest, result);
+}
+
+long long Storage::sinterstore(const std::string& dest, const std::vector<std::string>& keys) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto result = sdiff_or_sinter(sets_, keys, /*want_intersection=*/true);
+    return sstore_write_result(dest, result);
+}
+
+long long Storage::sunionstore(const std::string& dest, const std::vector<std::string>& keys) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::unordered_set<std::string> union_set;
+    for (const auto& key : keys) {
+        auto it = sets_.find(key);
+        if (it == sets_.end()) continue;
+        union_set.insert(it->second.begin(), it->second.end());
+    }
+    std::vector<std::string> result(union_set.begin(), union_set.end());
+    return sstore_write_result(dest, result);
+}
+
 static std::string format_double(double value) {
     if (std::isfinite(value) && value == static_cast<double>(static_cast<long long>(value)) &&
         std::abs(value) < 1e15) {

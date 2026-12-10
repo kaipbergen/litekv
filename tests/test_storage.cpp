@@ -906,6 +906,70 @@ TEST_CASE("sunion of only missing keys returns empty", "[storage]") {
     REQUIRE(storage.sunion({"missing1", "missing2"}).empty());
 }
 
+TEST_CASE("sdiffstore writes the difference to dest and returns its cardinality", "[storage]") {
+    auto path = temp_aof_path("sdiffstore");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("a", {"x", "y", "z"});
+    storage.sadd("b", {"y"});
+    REQUIRE(storage.sdiffstore("dest", {"a", "b"}) == 2);
+    auto members = storage.smembers("dest");
+    std::sort(members.begin(), members.end());
+    REQUIRE(members == std::vector<std::string>{"x", "z"});
+}
+
+TEST_CASE("sinterstore writes the intersection to dest and returns its cardinality", "[storage]") {
+    auto path = temp_aof_path("sinterstore");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("a", {"x", "y", "z"});
+    storage.sadd("b", {"y", "z"});
+    REQUIRE(storage.sinterstore("dest", {"a", "b"}) == 2);
+    auto members = storage.smembers("dest");
+    std::sort(members.begin(), members.end());
+    REQUIRE(members == std::vector<std::string>{"y", "z"});
+}
+
+TEST_CASE("sunionstore writes the union to dest and returns its cardinality", "[storage]") {
+    auto path = temp_aof_path("sunionstore");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("a", {"x"});
+    storage.sadd("b", {"y"});
+    REQUIRE(storage.sunionstore("dest", {"a", "b"}) == 2);
+    auto members = storage.smembers("dest");
+    std::sort(members.begin(), members.end());
+    REQUIRE(members == std::vector<std::string>{"x", "y"});
+}
+
+TEST_CASE("s*store fully replaces a pre-existing destination", "[storage]") {
+    auto path = temp_aof_path("sstore_replace");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("dest", {"stale"});
+    storage.sadd("a", {"x"});
+    storage.sadd("b", {"x", "y"});
+    REQUIRE(storage.sunionstore("dest", {"a", "b"}) == 2);
+    auto members = storage.smembers("dest");
+    std::sort(members.begin(), members.end());
+    REQUIRE(members == std::vector<std::string>{"x", "y"});
+}
+
+TEST_CASE("s*store deletes a pre-existing destination when the result is empty", "[storage]") {
+    auto path = temp_aof_path("sstore_empty_result");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("dest", {"stale"});
+    storage.sadd("a", {"x"});
+    REQUIRE(storage.sinterstore("dest", {"a", "missing"}) == 0);
+    REQUIRE_FALSE(storage.exists("dest"));
+}
+
 TEST_CASE("del removes a set key", "[storage]") {
     auto path = temp_aof_path("del_set");
     std::remove(path.c_str());

@@ -97,6 +97,9 @@ public:
     std::vector<std::string> sdiff(const std::vector<std::string>& keys);
     std::vector<std::string> sinter(const std::vector<std::string>& keys);
     std::vector<std::string> sunion(const std::vector<std::string>& keys);
+    long long sdiffstore(const std::string& dest, const std::vector<std::string>& keys);
+    long long sinterstore(const std::string& dest, const std::vector<std::string>& keys);
+    long long sunionstore(const std::string& dest, const std::vector<std::string>& keys);
     long long zadd(const std::string& key, const std::vector<std::pair<double, std::string>>& members);
     std::optional<double> zscore(const std::string& key, const std::string& member);
     long long zcard(const std::string& key);
@@ -161,6 +164,7 @@ private:
     void touch(const std::string& key);
     long long zstore_combine(const std::string& dest, const std::vector<std::string>& keys,
                               const std::vector<double>& weights, ZAggregate agg, bool intersect);
+    long long sstore_write_result(const std::string& dest, const std::vector<std::string>& result);
     std::vector<std::vector<std::string>> dump_commands_locked();
     void fsync_aof_locked();
     void start_fsync_thread();

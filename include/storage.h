@@ -81,6 +81,8 @@ public:
     std::vector<std::string> hkeys(const std::string& key);
     std::vector<std::string> hvals(const std::string& key);
     std::optional<std::string> hrandfield(const std::string& key);
+    std::pair<size_t, std::vector<std::pair<std::string, std::string>>> hscan(
+        const std::string& key, size_t cursor, const std::string& pattern, size_t count);
     long long lpush(const std::string& key, const std::vector<std::string>& values);
     long long rpush(const std::string& key, const std::vector<std::string>& values);
     std::optional<std::string> lpop(const std::string& key);
@@ -92,6 +94,8 @@ public:
     std::vector<std::string> smembers(const std::string& key);
     bool sismember(const std::string& key, const std::string& member);
     long long scard(const std::string& key);
+    std::pair<size_t, std::vector<std::string>> sscan(const std::string& key, size_t cursor,
+                                                        const std::string& pattern, size_t count);
     std::optional<std::string> spop(const std::string& key);
     std::optional<std::string> srandmember(const std::string& key);
     std::vector<std::string> sdiff(const std::vector<std::string>& keys);

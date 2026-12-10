@@ -146,11 +146,11 @@ Progress is tracked by checking items off below (`- [ ]` → `- [x] (Day N, YYYY
 - [x] HINCRBY / HINCRBYFLOAT (Day 17, 2026-11-23)
 - [x] HSETNX (Day 16, 2026-09-08)
 - [x] HRANDFIELD (Day 20, 2026-12-08)
-- [ ] HSCAN
+- [x] HSCAN (Day 23, 2026-12-10)
 - [x] SPOP / SRANDMEMBER (Day 18, 2026-11-30)
 - [x] SDIFF / SINTER / SUNION (Day 21, 2026-12-10)
 - [x] SDIFFSTORE / SINTERSTORE / SUNIONSTORE (Day 22, 2026-12-10)
-- [ ] SSCAN
+- [x] SSCAN (Day 23, 2026-12-10)
 - [x] ZINCRBY (Day 16, 2026-09-08)
 - [x] ZRANK / ZREVRANK (Day 18, 2026-11-30)
 - [x] ZREM (Day 16, 2026-09-08)

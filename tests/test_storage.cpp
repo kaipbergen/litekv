@@ -572,6 +572,52 @@ TEST_CASE("hrandfield returns nullopt for a missing or empty hash", "[storage]")
     REQUIRE(storage.hrandfield("missing") == std::nullopt);
 }
 
+TEST_CASE("hscan iterates all fields across multiple calls", "[storage]") {
+    auto path = temp_aof_path("hscan");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.hset("user", "a", "1");
+    storage.hset("user", "b", "2");
+    storage.hset("user", "c", "3");
+
+    std::vector<std::pair<std::string, std::string>> collected;
+    size_t cursor = 0;
+    do {
+        auto [next, batch] = storage.hscan("user", cursor, "*", 2);
+        collected.insert(collected.end(), batch.begin(), batch.end());
+        cursor = next;
+    } while (cursor != 0);
+
+    std::sort(collected.begin(), collected.end());
+    REQUIRE(collected == std::vector<std::pair<std::string, std::string>>{
+        {"a", "1"}, {"b", "2"}, {"c", "3"}});
+}
+
+TEST_CASE("hscan respects match pattern", "[storage]") {
+    auto path = temp_aof_path("hscan_match");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.hset("user", "foo", "1");
+    storage.hset("user", "foobar", "2");
+    storage.hset("user", "bar", "3");
+
+    auto [next, batch] = storage.hscan("user", 0, "foo*", 10);
+    REQUIRE(next == 0);
+    REQUIRE(batch.size() == 2);
+}
+
+TEST_CASE("hscan returns cursor 0 and no fields for a missing key", "[storage]") {
+    auto path = temp_aof_path("hscan_missing");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    auto [next, batch] = storage.hscan("missing", 0, "*", 10);
+    REQUIRE(next == 0);
+    REQUIRE(batch.empty());
+}
+
 TEST_CASE("hincrby creates and increments an integer field", "[storage]") {
     auto path = temp_aof_path("hincrby");
     std::remove(path.c_str());
@@ -830,6 +876,48 @@ TEST_CASE("smembers returns empty for a missing set", "[storage]") {
     Storage storage(path);
 
     REQUIRE(storage.smembers("missing").empty());
+}
+
+TEST_CASE("sscan iterates all members across multiple calls", "[storage]") {
+    auto path = temp_aof_path("sscan");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("myset", {"a", "b", "c", "d", "e"});
+
+    std::vector<std::string> collected;
+    size_t cursor = 0;
+    do {
+        auto [next, batch] = storage.sscan("myset", cursor, "*", 2);
+        collected.insert(collected.end(), batch.begin(), batch.end());
+        cursor = next;
+    } while (cursor != 0);
+
+    std::sort(collected.begin(), collected.end());
+    REQUIRE(collected == std::vector<std::string>{"a", "b", "c", "d", "e"});
+}
+
+TEST_CASE("sscan respects match pattern", "[storage]") {
+    auto path = temp_aof_path("sscan_match");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("myset", {"foo", "foobar", "bar"});
+
+    auto [next, batch] = storage.sscan("myset", 0, "foo*", 10);
+    REQUIRE(next == 0);
+    std::sort(batch.begin(), batch.end());
+    REQUIRE(batch == std::vector<std::string>{"foo", "foobar"});
+}
+
+TEST_CASE("sscan returns cursor 0 and no members for a missing key", "[storage]") {
+    auto path = temp_aof_path("sscan_missing");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    auto [next, batch] = storage.sscan("missing", 0, "*", 10);
+    REQUIRE(next == 0);
+    REQUIRE(batch.empty());
 }
 
 TEST_CASE("sdiff returns members of the first key absent from the rest", "[storage]") {

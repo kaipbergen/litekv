@@ -171,6 +171,36 @@ static std::string parse_zstore_args(const std::vector<std::string>& args,
     return "";
 }
 
+// Parses the cursor + optional MATCH/COUNT clause SCAN/HSCAN/SSCAN share: args[start] is
+// the cursor, everything after is the MATCH/COUNT tail. `start` differs per command since
+// HSCAN/SSCAN have a key in args[0] before the cursor while SCAN's cursor is args[0] itself.
+static std::string parse_scan_cursor_and_options(const std::vector<std::string>& args, size_t start,
+                                                  size_t& cursor, std::string& pattern, size_t& count) {
+    try {
+        size_t pos;
+        cursor = std::stoull(args[start], &pos);
+        if (pos != args[start].size()) return "invalid cursor";
+    } catch (...) {
+        return "invalid cursor";
+    }
+    pattern = "*";
+    count = 10;
+    for (size_t i = start + 1; i + 1 < args.size(); i += 2) {
+        std::string opt = args[i];
+        std::transform(opt.begin(), opt.end(), opt.begin(), ::toupper);
+        if (opt == "MATCH") {
+            pattern = args[i + 1];
+        } else if (opt == "COUNT") {
+            try {
+                count = std::stoull(args[i + 1]);
+            } catch (...) {
+                return "value is not an integer or out of range";
+            }
+        }
+    }
+    return "";
+}
+
 void Server::start() {
     server_fd_ = socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd_ < 0) throw std::runtime_error("Failed to create socket");
@@ -1069,6 +1099,24 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
         if (!field.has_value()) return Parser::null_response();
         return Parser::bulk_response(field.value());
     }
+    else if (cmd.name == "HSCAN") {
+        if (cmd.args.size() < 2) return Parser::error_response("wrong number of arguments for HSCAN");
+        size_t cursor, count;
+        std::string pattern;
+        std::string err = parse_scan_cursor_and_options(cmd.args, 1, cursor, pattern, count);
+        if (!err.empty()) return Parser::error_response(err);
+        auto [next_cursor, matched] = storage_.hscan(cmd.args[0], cursor, pattern, count);
+        std::string out = "*2\r\n";
+        out += Parser::bulk_response(std::to_string(next_cursor));
+        std::vector<std::optional<std::string>> flat;
+        flat.reserve(matched.size() * 2);
+        for (const auto& [field, value] : matched) {
+            flat.push_back(field);
+            flat.push_back(value);
+        }
+        out += Parser::array_response(flat);
+        return out;
+    }
     else if (cmd.name == "HINCRBY") {
         if (cmd.args.size() < 3) return Parser::error_response("wrong number of arguments for HINCRBY");
         long long delta;
@@ -1180,6 +1228,19 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
     else if (cmd.name == "SCARD") {
         if (cmd.args.size() < 1) return Parser::error_response("wrong number of arguments for SCARD");
         return Parser::integer_response(storage_.scard(cmd.args[0]));
+    }
+    else if (cmd.name == "SSCAN") {
+        if (cmd.args.size() < 2) return Parser::error_response("wrong number of arguments for SSCAN");
+        size_t cursor, count;
+        std::string pattern;
+        std::string err = parse_scan_cursor_and_options(cmd.args, 1, cursor, pattern, count);
+        if (!err.empty()) return Parser::error_response(err);
+        auto [next_cursor, matched] = storage_.sscan(cmd.args[0], cursor, pattern, count);
+        std::string out = "*2\r\n";
+        out += Parser::bulk_response(std::to_string(next_cursor));
+        std::vector<std::optional<std::string>> values(matched.begin(), matched.end());
+        out += Parser::array_response(values);
+        return out;
     }
     else if (cmd.name == "SPOP") {
         if (cmd.args.size() < 1) return Parser::error_response("wrong number of arguments for SPOP");
@@ -1534,29 +1595,10 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
     }
     else if (cmd.name == "SCAN") {
         if (cmd.args.size() < 1) return Parser::error_response("wrong number of arguments for SCAN");
-        size_t cursor;
-        try {
-            size_t pos;
-            cursor = std::stoull(cmd.args[0], &pos);
-            if (pos != cmd.args[0].size()) return Parser::error_response("invalid cursor");
-        } catch (...) {
-            return Parser::error_response("invalid cursor");
-        }
-        std::string pattern = "*";
-        size_t count = 10;
-        for (size_t i = 1; i + 1 < cmd.args.size(); i += 2) {
-            std::string opt = cmd.args[i];
-            std::transform(opt.begin(), opt.end(), opt.begin(), ::toupper);
-            if (opt == "MATCH") {
-                pattern = cmd.args[i + 1];
-            } else if (opt == "COUNT") {
-                try {
-                    count = std::stoull(cmd.args[i + 1]);
-                } catch (...) {
-                    return Parser::error_response("value is not an integer or out of range");
-                }
-            }
-        }
+        size_t cursor, count;
+        std::string pattern;
+        std::string err = parse_scan_cursor_and_options(cmd.args, 0, cursor, pattern, count);
+        if (!err.empty()) return Parser::error_response(err);
         auto [next_cursor, matched] = storage_.scan(cursor, pattern, count);
         std::string out = "*2\r\n";
         out += Parser::bulk_response(std::to_string(next_cursor));

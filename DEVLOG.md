@@ -1,5 +1,47 @@
 # Dev Log
 
+## 2026-12-10
+
+Picked up all three ideas from the last entry, in order:
+
+- `ZCARD` - every other collection type already had a cardinality command
+  (`HLEN`, `LLEN`, `SCARD`), and the gap had just bitten the `TYPE` zset fix
+  two entries ago, which had to go through `OBJECT ENCODING` instead of a
+  direct check for exactly this reason. `Storage::zcard` mirrors `scard`.
+- `SDIFF` / `SINTER` / `SUNION`, plus their `STORE` variants
+  (`SDIFFSTORE` / `SINTERSTORE` / `SUNIONSTORE`) as a follow-up commit - the
+  "combine sets" gap `ZUNIONSTORE`/`ZINTERSTORE` already closed for sorted
+  sets. `sdiff`/`sinter` share an `sdiff_or_sinter` helper anchored on the
+  first key's members; `sunion` just dedupes through an `unordered_set`
+  since it isn't anchored to one key the same way. The `STORE` variants
+  reuse those same building blocks and a new `sstore_write_result` helper
+  that fully replaces the destination (AOF: `SREM` of the old members, if
+  any, then `SADD` of the new ones) - same shape as `ZUNIONSTORE`'s
+  destination handling.
+- `HSCAN` / `SSCAN` - hashes and sets only had the full-fetch
+  `HGETALL`/`SMEMBERS`, no cursor-based iteration like `SCAN` already gives
+  keys. Both sort their container's keys (fields or members) and reuse a
+  new `scan_page` helper factored out of `Storage::scan` itself, instead of
+  three near-identical copies of the same walk-and-match loop. The
+  `MATCH`/`COUNT` argument parsing in `server.cpp` is shared the same way
+  via `parse_scan_cursor_and_options`.
+
+Full suite is now at 373 assertions / 145 test cases, still green. Verified
+every new command by hand against a running instance over raw RESP
+(including reading back the AOF lines the `STORE` variants produce), and
+re-ran all three integration scripts after each change that touched the
+write-command set or an existing command's dispatch code.
+
+Ideas for next time:
+- `BITCOUNT` / `SETBIT` / `GETBIT` / `BITOP` - the next "more data type
+  coverage" gap in ROADMAP.md and the only bit-level operation support
+  missing from the string command surface.
+- `LINSERT` / `LREM` / `LSET` / `LTRIM` - lists are the only collection type
+  that still can't be edited in place; everything today is push/pop at the
+  ends plus a read-only `LRANGE`.
+- `MOVE` (move a key between logical DBs) - a small, self-contained
+  key/admin gap that's been sitting unchecked since `SELECT` landed.
+
 ## 2026-12-08
 
 Picked up the open replication question and the first idea from the last

@@ -753,6 +753,24 @@ std::optional<std::string> Storage::object_encoding(const std::string& key) {
     return std::nullopt;
 }
 
+// Caller must hold mutex_. Shared pagination core for SCAN/HSCAN/SSCAN: walks
+// `sorted_items` starting at `cursor`, collecting up to `count` entries matching
+// `pattern`, and returns the next cursor (0 once the end is reached) alongside the
+// matches. Each command sorts its own item list first so the cursor means the same
+// thing call to call even though none of data_/hashes_/sets_ are ordered containers.
+static std::pair<size_t, std::vector<std::string>> scan_page(
+        const std::vector<std::string>& sorted_items, size_t cursor,
+        const std::string& pattern, size_t count) {
+    std::vector<std::string> result;
+    if (count == 0) count = 10;
+    size_t i = cursor;
+    for (; i < sorted_items.size() && result.size() < count; i++) {
+        if (Storage::glob_match(pattern, sorted_items[i])) result.push_back(sorted_items[i]);
+    }
+    size_t next_cursor = (i >= sorted_items.size()) ? 0 : i;
+    return {next_cursor, result};
+}
+
 std::pair<size_t, std::vector<std::string>> Storage::scan(size_t cursor, const std::string& pattern,
                                                             size_t count) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -765,15 +783,7 @@ std::pair<size_t, std::vector<std::string>> Storage::scan(size_t cursor, const s
         all_keys.push_back(key);
     }
     std::sort(all_keys.begin(), all_keys.end());
-
-    std::vector<std::string> result;
-    if (count == 0) count = 10;
-    size_t i = cursor;
-    for (; i < all_keys.size() && result.size() < count; i++) {
-        if (glob_match(pattern, all_keys[i])) result.push_back(all_keys[i]);
-    }
-    size_t next_cursor = (i >= all_keys.size()) ? 0 : i;
-    return {next_cursor, result};
+    return scan_page(all_keys, cursor, pattern, count);
 }
 
 bool Storage::hset(const std::string& key, const std::string& field, const std::string& value) {
@@ -877,6 +887,24 @@ std::optional<std::string> Storage::hrandfield(const std::string& key) {
     std::uniform_int_distribution<size_t> dist(0, it->second.size() - 1);
     auto field_it = std::next(it->second.begin(), static_cast<long>(dist(rng)));
     return field_it->first;
+}
+
+std::pair<size_t, std::vector<std::pair<std::string, std::string>>> Storage::hscan(
+        const std::string& key, size_t cursor, const std::string& pattern, size_t count) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<std::pair<std::string, std::string>> result;
+    auto it = hashes_.find(key);
+    if (it == hashes_.end()) return {0, result};
+
+    std::vector<std::string> all_fields;
+    all_fields.reserve(it->second.size());
+    for (const auto& [field, value] : it->second) all_fields.push_back(field);
+    std::sort(all_fields.begin(), all_fields.end());
+
+    auto [next_cursor, matched_fields] = scan_page(all_fields, cursor, pattern, count);
+    result.reserve(matched_fields.size());
+    for (const auto& field : matched_fields) result.emplace_back(field, it->second.at(field));
+    return {next_cursor, result};
 }
 
 long long Storage::lpush(const std::string& key, const std::vector<std::string>& values) {
@@ -1038,6 +1066,17 @@ long long Storage::scard(const std::string& key) {
     auto it = sets_.find(key);
     if (it == sets_.end()) return 0;
     return static_cast<long long>(it->second.size());
+}
+
+std::pair<size_t, std::vector<std::string>> Storage::sscan(
+        const std::string& key, size_t cursor, const std::string& pattern, size_t count) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = sets_.find(key);
+    if (it == sets_.end()) return {0, {}};
+
+    std::vector<std::string> all_members(it->second.begin(), it->second.end());
+    std::sort(all_members.begin(), all_members.end());
+    return scan_page(all_members, cursor, pattern, count);
 }
 
 // Caller must hold mutex_. Shared by sdiff/sinter: starts from the first key's members

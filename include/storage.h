@@ -94,6 +94,9 @@ public:
     long long scard(const std::string& key);
     std::optional<std::string> spop(const std::string& key);
     std::optional<std::string> srandmember(const std::string& key);
+    std::vector<std::string> sdiff(const std::vector<std::string>& keys);
+    std::vector<std::string> sinter(const std::vector<std::string>& keys);
+    std::vector<std::string> sunion(const std::vector<std::string>& keys);
     long long zadd(const std::string& key, const std::vector<std::pair<double, std::string>>& members);
     std::optional<double> zscore(const std::string& key, const std::string& member);
     long long zcard(const std::string& key);

@@ -1040,6 +1040,50 @@ long long Storage::scard(const std::string& key) {
     return static_cast<long long>(it->second.size());
 }
 
+// Caller must hold mutex_. Shared by sdiff/sinter: starts from the first key's members
+// and keeps only those absent from every other key (SDIFF) or present in every other key
+// (SINTER). SUNION doesn't share this shape since its result isn't anchored to one key.
+static std::vector<std::string> sdiff_or_sinter(
+        const std::unordered_map<std::string, std::unordered_set<std::string>>& sets,
+        const std::vector<std::string>& keys, bool want_intersection) {
+    std::vector<std::string> result;
+    if (keys.empty()) return result;
+    auto first = sets.find(keys[0]);
+    if (first == sets.end()) return result;
+
+    for (const auto& member : first->second) {
+        bool keep = true;
+        for (size_t i = 1; i < keys.size(); i++) {
+            auto it = sets.find(keys[i]);
+            bool present = it != sets.end() && it->second.count(member) > 0;
+            if (want_intersection ? !present : present) { keep = false; break; }
+        }
+        if (keep) result.push_back(member);
+    }
+    return result;
+}
+
+std::vector<std::string> Storage::sdiff(const std::vector<std::string>& keys) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return sdiff_or_sinter(sets_, keys, /*want_intersection=*/false);
+}
+
+std::vector<std::string> Storage::sinter(const std::vector<std::string>& keys) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return sdiff_or_sinter(sets_, keys, /*want_intersection=*/true);
+}
+
+std::vector<std::string> Storage::sunion(const std::vector<std::string>& keys) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::unordered_set<std::string> result;
+    for (const auto& key : keys) {
+        auto it = sets_.find(key);
+        if (it == sets_.end()) continue;
+        result.insert(it->second.begin(), it->second.end());
+    }
+    return std::vector<std::string>(result.begin(), result.end());
+}
+
 static std::string format_double(double value) {
     if (std::isfinite(value) && value == static_cast<double>(static_cast<long long>(value)) &&
         std::abs(value) < 1e15) {

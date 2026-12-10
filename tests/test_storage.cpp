@@ -832,6 +832,80 @@ TEST_CASE("smembers returns empty for a missing set", "[storage]") {
     REQUIRE(storage.smembers("missing").empty());
 }
 
+TEST_CASE("sdiff returns members of the first key absent from the rest", "[storage]") {
+    auto path = temp_aof_path("sdiff");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("a", {"x", "y", "z"});
+    storage.sadd("b", {"y"});
+    storage.sadd("c", {"z"});
+    auto diff = storage.sdiff({"a", "b", "c"});
+    std::sort(diff.begin(), diff.end());
+    REQUIRE(diff == std::vector<std::string>{"x"});
+}
+
+TEST_CASE("sdiff with a single key returns all of its members", "[storage]") {
+    auto path = temp_aof_path("sdiff_single");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("a", {"x", "y"});
+    auto diff = storage.sdiff({"a"});
+    std::sort(diff.begin(), diff.end());
+    REQUIRE(diff == std::vector<std::string>{"x", "y"});
+}
+
+TEST_CASE("sdiff returns empty when the first key is missing", "[storage]") {
+    auto path = temp_aof_path("sdiff_missing_first");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("b", {"y"});
+    REQUIRE(storage.sdiff({"missing", "b"}).empty());
+}
+
+TEST_CASE("sinter returns only members present in every key", "[storage]") {
+    auto path = temp_aof_path("sinter");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("a", {"x", "y", "z"});
+    storage.sadd("b", {"y", "z", "w"});
+    storage.sadd("c", {"z"});
+    auto inter = storage.sinter({"a", "b", "c"});
+    REQUIRE(inter == std::vector<std::string>{"z"});
+}
+
+TEST_CASE("sinter returns empty when any key is missing", "[storage]") {
+    auto path = temp_aof_path("sinter_missing");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("a", {"x"});
+    REQUIRE(storage.sinter({"a", "missing"}).empty());
+}
+
+TEST_CASE("sunion returns the deduplicated union of every key's members", "[storage]") {
+    auto path = temp_aof_path("sunion");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.sadd("a", {"x", "y"});
+    storage.sadd("b", {"y", "z"});
+    auto un = storage.sunion({"a", "b", "missing"});
+    std::sort(un.begin(), un.end());
+    REQUIRE(un == std::vector<std::string>{"x", "y", "z"});
+}
+
+TEST_CASE("sunion of only missing keys returns empty", "[storage]") {
+    auto path = temp_aof_path("sunion_missing");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    REQUIRE(storage.sunion({"missing1", "missing2"}).empty());
+}
+
 TEST_CASE("del removes a set key", "[storage]") {
     auto path = temp_aof_path("del_set");
     std::remove(path.c_str());

@@ -1199,6 +1199,24 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
         if (!member.has_value()) return Parser::null_response();
         return Parser::bulk_response(member.value());
     }
+    else if (cmd.name == "SDIFF") {
+        if (cmd.args.size() < 1) return Parser::error_response("wrong number of arguments for SDIFF");
+        auto members = storage_.sdiff(cmd.args);
+        std::vector<std::optional<std::string>> values(members.begin(), members.end());
+        return Parser::array_response(values);
+    }
+    else if (cmd.name == "SINTER") {
+        if (cmd.args.size() < 1) return Parser::error_response("wrong number of arguments for SINTER");
+        auto members = storage_.sinter(cmd.args);
+        std::vector<std::optional<std::string>> values(members.begin(), members.end());
+        return Parser::array_response(values);
+    }
+    else if (cmd.name == "SUNION") {
+        if (cmd.args.size() < 1) return Parser::error_response("wrong number of arguments for SUNION");
+        auto members = storage_.sunion(cmd.args);
+        std::vector<std::optional<std::string>> values(members.begin(), members.end());
+        return Parser::array_response(values);
+    }
     else if (cmd.name == "ZADD") {
         if (cmd.args.size() < 3 || (cmd.args.size() - 1) % 2 != 0) {
             return Parser::error_response("wrong number of arguments for ZADD");

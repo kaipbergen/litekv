@@ -1117,6 +1117,13 @@ std::optional<double> Storage::zscore(const std::string& key, const std::string&
     return mit->second;
 }
 
+long long Storage::zcard(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = zsets_.find(key);
+    if (it == zsets_.end()) return 0;
+    return static_cast<long long>(it->second.size());
+}
+
 static std::vector<std::pair<double, std::string>> sorted_zset_members(
         const std::unordered_map<std::string, double>& zset) {
     std::vector<std::pair<double, std::string>> sorted;

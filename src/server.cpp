@@ -1228,6 +1228,10 @@ std::string Server::process_command(std::string_view raw, bool from_master, int 
         if (!score.has_value()) return Parser::null_response();
         return Parser::bulk_response(format_score(score.value()));
     }
+    else if (cmd.name == "ZCARD") {
+        if (cmd.args.size() < 1) return Parser::error_response("wrong number of arguments for ZCARD");
+        return Parser::integer_response(storage_.zcard(cmd.args[0]));
+    }
     else if (cmd.name == "ZRANGE") {
         if (cmd.args.size() < 3) return Parser::error_response("wrong number of arguments for ZRANGE");
         long long start, stop;

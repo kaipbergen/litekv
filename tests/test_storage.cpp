@@ -1314,6 +1314,35 @@ TEST_CASE("zcount returns 0 for a missing key", "[storage]") {
     REQUIRE(storage.zcount("missing", 0.0, false, 10.0, false) == 0);
 }
 
+TEST_CASE("zcard returns the number of members in a sorted set", "[storage]") {
+    auto path = temp_aof_path("zcard");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "a"}, {2.0, "b"}, {3.0, "c"}});
+    REQUIRE(storage.zcard("myzset") == 3);
+}
+
+TEST_CASE("zcard returns 0 for a missing key", "[storage]") {
+    auto path = temp_aof_path("zcard_missing");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    REQUIRE(storage.zcard("missing") == 0);
+}
+
+TEST_CASE("zcard reflects removals, including the key disappearing once empty", "[storage]") {
+    auto path = temp_aof_path("zcard_after_zrem");
+    std::remove(path.c_str());
+    Storage storage(path);
+
+    storage.zadd("myzset", {{1.0, "a"}, {2.0, "b"}});
+    storage.zrem("myzset", {"a"});
+    REQUIRE(storage.zcard("myzset") == 1);
+    storage.zrem("myzset", {"b"});
+    REQUIRE(storage.zcard("myzset") == 0);
+}
+
 TEST_CASE("zunionstore combines members present in either key, summing scores by default", "[storage]") {
     auto path = temp_aof_path("zunionstore_sum");
     std::remove(path.c_str());

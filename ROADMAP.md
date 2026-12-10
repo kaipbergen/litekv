@@ -156,6 +156,7 @@ Progress is tracked by checking items off below (`- [ ]` → `- [x] (Day N, YYYY
 - [x] ZRANGEBYSCORE / ZCOUNT (Day 19, 2026-12-03)
 - [x] ZPOPMIN / ZPOPMAX (Day 18, 2026-11-30)
 - [x] ZUNIONSTORE / ZINTERSTORE (Day 20, 2026-12-08)
+- [x] ZCARD (Day 21, 2026-12-10)
 
 ## Key & admin commands
 - [x] EXPIREAT / PEXPIREAT (Day 14, 2026-08-27)
